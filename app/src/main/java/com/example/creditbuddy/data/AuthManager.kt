@@ -29,7 +29,6 @@ object AuthManager {
             val authResult = FirebaseAuth.getInstance().signInWithCredential(credential).await()
             Result.success(authResult.user)
         } catch (e: Exception) {
-            e.printStackTrace()
             Result.failure(e)
         }
     }

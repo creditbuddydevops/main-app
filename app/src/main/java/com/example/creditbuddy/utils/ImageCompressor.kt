@@ -34,8 +34,7 @@ object ImageCompressor {
             val stream = ByteArrayOutputStream()
             bitmap?.compress(Bitmap.CompressFormat.JPEG, 75, stream)
             stream.toByteArray()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             null
         }
     }

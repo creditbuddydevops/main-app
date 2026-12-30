@@ -153,10 +153,16 @@ object Telemetry {
         )
     }
 
+    private fun isDebuggable(): Boolean {
+        if (!initialized) return false
+        return (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    }
+
     // =====================================================================
-    // Diagnostic / Test Triggers (Single-click controllable errors)
+    // Diagnostic / Test Triggers (debug builds only — no-op in release)
     // =====================================================================
     fun triggerTestApiError(endpoint: String = "api.creditbuddy.in/loans/{id}/disburse", statusCode: Int = 500) {
+        if (!isDebuggable()) return
         apiCall(
             method = "POST",
             url = endpoint,
@@ -169,6 +175,7 @@ object Telemetry {
     }
 
     fun triggerTestHandledError(tag: String = "PAYMENT", message: String = "Simulated checkout failure: Gateway timeout") {
+        if (!isDebuggable()) return
         val testEx = java.util.concurrent.TimeoutException("UPI Gateway connection timed out after 15000ms")
         error(
             tag = tag,
@@ -185,6 +192,7 @@ object Telemetry {
     }
 
     fun triggerTestWarning(tag: String = "CACHE", message: String = "Stale session cache served to client") {
+        if (!isDebuggable()) return
         warn(
             tag = tag,
             msg = message,
@@ -197,6 +205,7 @@ object Telemetry {
     }
 
     fun triggerTestCustomEvent(eventName: String = "test_button_clicked") {
+        if (!isDebuggable()) return
         track(
             eventName,
             mapOf(
@@ -209,6 +218,7 @@ object Telemetry {
     }
 
     fun triggerFatalCrash() {
+        if (!isDebuggable()) return
         throw RuntimeException("Fatal Crash Test: Verifying CrashHandler recovery on next launch")
     }
 
