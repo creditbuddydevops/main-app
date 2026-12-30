@@ -21,11 +21,11 @@ object WhatsAppOtpRepository {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
     /**
-     * Set to your deployed HTTPS dashboard origin (e.g., https://panel.creditbuddy.org.in).
-     * Intentionally empty until deployed over HTTPS so no credentials ever live in the APK.
+     * Deployed HTTPS dashboard origin handling server-side OTP dispatch & custom-token issuance.
+     * No Renflair or Firebase secrets ever ship inside the Android APK.
      */
     @Volatile
-    var serverBaseUrl: String = ""
+    var serverBaseUrl: String = "https://panel.creditbuddy.org.in"
 
     @Volatile
     var lastCustomToken: String? = null
