@@ -18,11 +18,11 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.admin == true;
+      return isSignedIn() && request.auth.token.get('admin', false) == true;
     }
 
     function isReviewer() {
-      return isSignedIn() && request.auth.token.reviewer == true;
+      return isSignedIn() && request.auth.token.get('reviewer', false) == true;
     }
 
     function isBoundedString(val, maxLen) {

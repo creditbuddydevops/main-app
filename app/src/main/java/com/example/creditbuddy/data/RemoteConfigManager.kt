@@ -590,7 +590,16 @@ class RemoteConfigManager {
         )
         firestore.collection("complaints").add(payload)
             .addOnSuccessListener { onResult(true, "Complaint submitted. Support will reply here.") }
-            .addOnFailureListener { e -> onResult(false, e.message ?: "Failed to submit complaint") }
+            .addOnFailureListener { e ->
+                val isDenied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                val msg = if (isDenied) {
+                    "Permission denied. Publish the latest firestore.rules or sign in again."
+                } else {
+                    "Failed to submit complaint. Please try again."
+                }
+                onResult(false, msg)
+            }
     }
 
     fun joinWaitlist(

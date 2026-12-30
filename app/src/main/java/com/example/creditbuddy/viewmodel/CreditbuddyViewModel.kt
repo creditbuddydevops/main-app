@@ -705,16 +705,23 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
         onComplete: (Boolean) -> Unit
     ) {
         val user = userState.value
-        val uid = user.id.ifBlank { AuthManager.getCurrentUser()?.uid ?: "" }
-        if (PlayReviewAccount.isReviewerUid(uid)) {
+        val fbUid = AuthManager.getCurrentUser()?.uid
+        if (PlayReviewAccount.isReviewerUid(user.id) || PlayReviewAccount.isReviewerUid(fbUid)) {
             viewModelScope.launch {
                 _uiEvent.emit(UiEvent.ShowToast(PlayReviewAccount.READ_ONLY_MESSAGE, false))
                 onComplete(false)
             }
             return
         }
+        if (fbUid.isNullOrBlank()) {
+            viewModelScope.launch {
+                _uiEvent.emit(UiEvent.ShowToast("Session expired. Please sign out and sign in again to submit a ticket.", false))
+                onComplete(false)
+            }
+            return
+        }
         remoteConfig.submitComplaint(
-            userId = uid,
+            userId = fbUid,
             userEmail = user.email,
             userName = user.name,
             category = category,
@@ -730,16 +737,23 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
 
     fun joinWaitlist(productType: String = "all", onComplete: (Boolean) -> Unit = {}) {
         val user = userState.value
-        val uid = user.id.ifBlank { AuthManager.getCurrentUser()?.uid ?: "" }
-        if (PlayReviewAccount.isReviewerUid(uid)) {
+        val fbUid = AuthManager.getCurrentUser()?.uid
+        if (PlayReviewAccount.isReviewerUid(user.id) || PlayReviewAccount.isReviewerUid(fbUid)) {
             viewModelScope.launch {
                 _uiEvent.emit(UiEvent.ShowToast(PlayReviewAccount.READ_ONLY_MESSAGE, false))
                 onComplete(false)
             }
             return
         }
+        if (fbUid.isNullOrBlank()) {
+            viewModelScope.launch {
+                _uiEvent.emit(UiEvent.ShowToast("Session expired. Please sign out and sign in again.", false))
+                onComplete(false)
+            }
+            return
+        }
         remoteConfig.joinWaitlist(
-            userId = uid,
+            userId = fbUid,
             email = user.email,
             phone = user.phone,
             productType = productType
