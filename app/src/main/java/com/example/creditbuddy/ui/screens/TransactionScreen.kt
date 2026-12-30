@@ -347,16 +347,35 @@ fun TransactionScreen(
     }
 }
 
+private fun csvCell(value: String): String {
+    // M-10 fix: guard against spreadsheet formula injection and escape embedded quotes
+    val guarded = if (value.isNotEmpty() && value[0] in charArrayOf('=', '+', '-', '@', '\t', '\r')) {
+        "'$value"
+    } else {
+        value
+    }
+    return "\"${guarded.replace("\"", "\"\"")}\""
+}
+
 private fun downloadCsvStatement(context: Context, transactions: List<TransactionEntity>) {
     try {
-        val file = File(context.cacheDir, "Creditbuddy_Statement.csv")
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File(exportsDir, "Creditbuddy_Statement.csv")
         val stream = FileOutputStream(file)
         val sb = java.lang.StringBuilder()
         sb.append("ID,Date,Title,Type,Amount\n")
         transactions.forEach { tx ->
-            sb.append("${tx.id},${tx.date},\"${tx.title}\",${tx.type},${tx.amount}\n")
+            sb.append(
+                listOf(
+                    csvCell(tx.id),
+                    csvCell(tx.date),
+                    csvCell(tx.title),
+                    csvCell(tx.type),
+                    csvCell(tx.amount.toString())
+                ).joinToString(",")
+            ).append("\n")
         }
-        stream.write(sb.toString().toByteArray())
+        stream.write(sb.toString().toByteArray(Charsets.UTF_8))
         stream.close()
 
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -366,7 +385,7 @@ private fun downloadCsvStatement(context: Context, transactions: List<Transactio
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(Intent.createChooser(intent, "Share Transaction Statement"))
-    } catch (e: Exception) {
-        e.printStackTrace()
+    } catch (_: Exception) {
+        // Ignore export failure without logging sensitive statement contents
     }
 }

@@ -104,6 +104,12 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
         insertOrUpdateUser(user.copy(isDarkTheme = isDarkTheme))
     }
 
+    suspend fun deleteAllUsers() {
+        val db = dbHelper.writableDatabase
+        db.delete("users", null, null)
+        userFlow.value = null
+    }
+
     private fun refreshUser(userId: String) {
         val db = dbHelper.readableDatabase
         val cursor = db.query("users", null, "id = ?", arrayOf(userId), null, null, null)

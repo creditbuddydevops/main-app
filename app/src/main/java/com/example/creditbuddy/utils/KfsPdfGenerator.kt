@@ -111,7 +111,8 @@ object KfsPdfGenerator {
 
             pdfDocument.finishPage(page)
 
-            val file = File(context.cacheDir, "KFS_Statement_${System.currentTimeMillis()}.pdf")
+            val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val file = File(exportsDir, "KFS_Statement_${System.currentTimeMillis()}.pdf")
             val outputStream = FileOutputStream(file)
             pdfDocument.writeTo(outputStream)
             pdfDocument.close()
@@ -127,8 +128,7 @@ object KfsPdfGenerator {
             context.startActivity(Intent.createChooser(intent, "Open Key Fact Statement"))
 
             return file
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             return null
         }
     }

@@ -22,10 +22,11 @@ object CrashHandler {
 
         Thread.setDefaultUncaughtExceptionHandler { thread, e ->
             try {
+                // H-09 fix: scrub PII/tokens before persisting crash payload to SharedPreferences
                 val json = JSONObject().apply {
-                    put("message", e.message ?: e.javaClass.simpleName)
+                    put("message", Scrubber.scrub(e.message ?: e.javaClass.simpleName).take(1500))
                     put("exception", e.javaClass.name)
-                    put("stackTrace", e.stackTraceToString().take(4000))
+                    put("stackTrace", Scrubber.scrub(e.stackTraceToString()).take(4000))
                     put("fingerprint", Fingerprint.of(e))
                     put("thread", thread.name)
                     put("sessionId", Telemetry.sessionId)

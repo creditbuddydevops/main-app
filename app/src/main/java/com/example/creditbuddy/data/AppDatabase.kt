@@ -82,6 +82,12 @@ class AppDatabase(context: Context) {
     fun loanDao(): LoanDao = loanDaoInstance
     fun transactionDao(): TransactionDao = transactionDaoInstance
 
+    suspend fun clearAllLocalData() {
+        userDaoInstance.deleteAllUsers()
+        loanDaoInstance.deleteAllLoans()
+        transactionDaoInstance.deleteAllTransactions()
+    }
+
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
