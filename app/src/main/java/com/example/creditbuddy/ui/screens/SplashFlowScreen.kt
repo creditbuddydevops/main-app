@@ -100,10 +100,9 @@ fun SplashFlowScreen(
                 isSigningIn = false
                 otpErrorMessage = "Google Sign-In failed: No ID token returned"
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             isSigningIn = false
-            otpErrorMessage = "Google Sign-In error: ${e.localizedMessage}"
+            otpErrorMessage = "Google sign-in could not be completed. Please try again."
         }
     }
 
@@ -188,13 +187,36 @@ fun SplashFlowScreen(
                     onVerifyOtp = {
                         if (otpInput.length == 6 && !isVerifyingOtp) {
                             isVerifyingOtp = true
-                            val ok = WhatsAppOtpRepository.verifyOtp(phoneInput, otpInput)
-                            isVerifyingOtp = false
-                            if (ok) {
-                                val isRev = PlayReviewAccount.isReviewerPhone(phoneInput)
-                                onPhoneAuthSuccess(phoneInput, isRev)
-                            } else {
-                                otpErrorMessage = "Invalid or expired 6-digit OTP."
+                            otpErrorMessage = null
+                            scope.launch {
+                                val res = WhatsAppOtpRepository.verifyOtpWithServer(phoneInput, otpInput)
+                                res.onSuccess { customToken ->
+                                    if (!customToken.isNullOrBlank()) {
+                                        try {
+                                            com.google.firebase.auth.FirebaseAuth.getInstance()
+                                                .signInWithCustomToken(customToken)
+                                                .addOnCompleteListener { authTask ->
+                                                    isVerifyingOtp = false
+                                                    if (authTask.isSuccessful) {
+                                                        val isRev = PlayReviewAccount.isReviewerPhone(phoneInput)
+                                                        onPhoneAuthSuccess(phoneInput, isRev)
+                                                    } else {
+                                                        otpErrorMessage = "Unable to complete sign-in. Try again."
+                                                    }
+                                                }
+                                        } catch (_: Exception) {
+                                            isVerifyingOtp = false
+                                            otpErrorMessage = "Unable to complete sign-in. Try again."
+                                        }
+                                    } else {
+                                        isVerifyingOtp = false
+                                        val isRev = PlayReviewAccount.isReviewerPhone(phoneInput)
+                                        onPhoneAuthSuccess(phoneInput, isRev)
+                                    }
+                                }.onFailure { err ->
+                                    isVerifyingOtp = false
+                                    otpErrorMessage = err.message ?: "Invalid or expired 6-digit OTP."
+                                }
                             }
                         }
                     },

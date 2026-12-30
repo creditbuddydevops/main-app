@@ -117,7 +117,7 @@ fun UserDetailsFormSheet(
     var isVerifyingOtp by remember { mutableStateOf(false) }
     var otpErrorMessage by remember { mutableStateOf<String?>(null) }
     var countdown by remember { mutableIntStateOf(0) }
-    var consentVerified by remember { mutableStateOf(true) }
+    var consentVerified by remember { mutableStateOf(false) }
 
     val sheetBg = if (palette.isDark) BrandCarbon else CanvasLight
     val cardBg = if (palette.isDark) SurfaceDark else BrandWhite
@@ -419,12 +419,17 @@ fun UserDetailsFormSheet(
                         onValueChange = { input ->
                             val digits = input.filter { it.isDigit() }.take(6)
                             enteredOtp = digits
-                            if (digits.length == 6) {
-                                if (WhatsAppOtpRepository.verifyOtp(phone, digits)) {
-                                    isPhoneVerified = true
-                                    otpErrorMessage = null
-                                } else {
-                                    otpErrorMessage = "Invalid or expired OTP."
+                            if (digits.length == 6 && !isVerifyingOtp) {
+                                isVerifyingOtp = true
+                                coroutineScope.launch {
+                                    val res = WhatsAppOtpRepository.verifyOtpWithServer(phone, digits)
+                                    isVerifyingOtp = false
+                                    res.onSuccess {
+                                        isPhoneVerified = true
+                                        otpErrorMessage = null
+                                    }.onFailure { err ->
+                                        otpErrorMessage = err.message ?: "Invalid or expired OTP."
+                                    }
                                 }
                             }
                         },
@@ -496,13 +501,15 @@ fun UserDetailsFormSheet(
                             .height(44.dp)
                             .pressScale(enabled = enteredOtp.length == 6 && !isVerifyingOtp) {
                                 isVerifyingOtp = true
-                                val ok = WhatsAppOtpRepository.verifyOtp(phone, enteredOtp)
-                                isVerifyingOtp = false
-                                if (ok) {
-                                    isPhoneVerified = true
-                                    otpErrorMessage = null
-                                } else {
-                                    otpErrorMessage = "Invalid or expired OTP."
+                                coroutineScope.launch {
+                                    val res = WhatsAppOtpRepository.verifyOtpWithServer(phone, enteredOtp)
+                                    isVerifyingOtp = false
+                                    res.onSuccess {
+                                        isPhoneVerified = true
+                                        otpErrorMessage = null
+                                    }.onFailure { err ->
+                                        otpErrorMessage = err.message ?: "Invalid or expired OTP."
+                                    }
                                 }
                             }
                             .clip(RoundedCornerShape(999.dp))

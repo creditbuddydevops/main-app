@@ -3,32 +3,39 @@ package com.example.creditbuddy.data
 import com.example.creditbuddy.utils.RateLimiter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.URLEncoder
-import java.security.SecureRandom
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 
 /**
- * Renflair WhatsApp OTP Gateway.
- * Hardened:
- * - Zero universal backdoor codes (old 1234 / 123456 removed).
- * - CSPRNG 6-digit OTPs bound to phone + 5-min expiry + 5-attempt lockout.
- * - Dedicated Play Console Reviewer number (`PlayReviewAccount.REVIEWER_PHONE`)
- *   skips external gateway and only accepts `PlayReviewAccount.REVIEWER_OTP` in read-only mode.
+ * Hardened OTP client (C-02 fix):
+ * - Hardcoded live Renflair API key completely removed from the Android APK.
+ * - No OTP generation or GET query-string secrets on the client.
+ * - Routes OTP send/verify through HTTPS POST endpoints on the deployed dashboard backend:
+ *     POST {serverBaseUrl}/api/mobile/otp/send
+ *     POST {serverBaseUrl}/api/mobile/otp/verify  (issues Firebase Custom Token)
+ * - Dedicated Play Console Reviewer sandbox continues only for the configured read-only UID.
  */
 object WhatsAppOtpRepository {
-    private const val BASE_URL = "https://whatsapp.renflair.in/V1.php"
-    private const val API_KEY = "0d2612526ed1d3631d06c9447426acc4"
-    private const val DEFAULT_COUNTRY_CODE = "91"
-    private const val MAX_ATTEMPTS = 5
-    private val secureRandom = SecureRandom()
+    private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-    private var currentOtp: String? = null
-    private var currentPhone: String? = null
-    private var otpExpiryTime: Long = 0L
-    private var failedAttempts: Int = 0
+    /**
+     * Set to your deployed HTTPS dashboard origin (e.g., https://panel.creditbuddy.org.in).
+     * Intentionally empty until deployed over HTTPS so no credentials ever live in the APK.
+     */
+    @Volatile
+    var serverBaseUrl: String = ""
+
+    @Volatile
+    var lastCustomToken: String? = null
+        private set
+
+    private var activePhone: String? = null
 
     suspend fun sendWhatsAppOtp(
         phoneNumber: String,
-        countryCode: String = DEFAULT_COUNTRY_CODE
+        countryCode: String = "91"
     ): Result<String> {
         return withContext(Dispatchers.IO) {
             val cleanPhone = PlayReviewAccount.normalizePhone(phoneNumber)
@@ -36,83 +43,121 @@ object WhatsAppOtpRepository {
                 return@withContext Result.failure(Exception("Enter a valid 10-digit mobile number."))
             }
 
-            // Dedicated Play Console review account: no external SMS sent, no random OTP exposed
             if (PlayReviewAccount.isReviewerPhone(cleanPhone)) {
-                currentPhone = cleanPhone
-                currentOtp = null
-                otpExpiryTime = System.currentTimeMillis() + (10 * 60 * 1000)
-                failedAttempts = 0
+                activePhone = cleanPhone
+                lastCustomToken = null
                 return@withContext Result.success("REVIEWER_MODE")
+            }
+
+            val base = serverBaseUrl.trim().trimEnd('/')
+            if (!base.startsWith("https://")) {
+                return@withContext Result.failure(
+                    Exception("Phone OTP server is not configured yet. Please sign in with Google.")
+                )
             }
 
             val rateCheck = RateLimiter.canRequestOtp(cleanPhone)
             if (!rateCheck.first) {
-                return@withContext Result.failure(Exception(rateCheck.second!!))
+                return@withContext Result.failure(Exception(rateCheck.second ?: "Too many attempts."))
             }
 
             try {
-                val generatedOtp = (100000 + secureRandom.nextInt(900000)).toString()
-                val encodedApi = URLEncoder.encode(API_KEY.trim(), "UTF-8")
-                val encodedPhone = URLEncoder.encode(cleanPhone, "UTF-8")
-                val encodedOtp = URLEncoder.encode(generatedOtp, "UTF-8")
-                val encodedCountry = URLEncoder.encode(countryCode.trim(), "UTF-8")
-                val targetUrl = "$BASE_URL?API=$encodedApi&PHONE=$encodedPhone&OTP=$encodedOtp&COUNTRY=$encodedCountry"
+                val payload = JSONObject()
+                    .put("phone", cleanPhone)
+                    .put("countryCode", countryCode.filter { it.isDigit() }.ifBlank { "91" })
+                    .toString()
 
-                val request = okhttp3.Request.Builder()
-                    .url(targetUrl)
-                    .header("User-Agent", "Creditbuddy-App/1.5")
+                val req = Request.Builder()
+                    .url("$base/api/mobile/otp/send")
+                    .post(payload.toRequestBody(JSON_MEDIA))
+                    .header("User-Agent", "Creditbuddy-App/1.7")
                     .build()
 
-                com.example.creditbuddy.okHttp.newCall(request).execute().use { response ->
-                    val responseCode = response.code
-                    if (responseCode in 200..299) {
-                        currentOtp = generatedOtp
-                        currentPhone = cleanPhone
-                        otpExpiryTime = System.currentTimeMillis() + (5 * 60 * 1000)
-                        failedAttempts = 0
+                com.example.creditbuddy.okHttp.newCall(req).execute().use { res ->
+                    if (res.isSuccessful) {
+                        activePhone = cleanPhone
+                        lastCustomToken = null
                         RateLimiter.recordOtpRequest(cleanPhone)
                         Result.success("SENT")
                     } else {
-                        Result.failure(Exception("OTP delivery failed (HTTP $responseCode). Try again."))
+                        val msg = runCatching {
+                            JSONObject(res.body?.string().orEmpty()).optString("error")
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                            ?: "Unable to send OTP right now. Please try again."
+                        Result.failure(Exception(msg))
                     }
                 }
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 Result.failure(Exception("Network error while sending OTP. Check your connection and retry."))
             }
         }
     }
 
-    fun verifyOtp(phoneNumber: String, enteredOtp: String): Boolean {
-        val cleanPhone = PlayReviewAccount.normalizePhone(phoneNumber)
-        val trimmed = enteredOtp.trim()
+    suspend fun verifyOtpWithServer(phoneNumber: String, enteredOtp: String): Result<String?> {
+        return withContext(Dispatchers.IO) {
+            val cleanPhone = PlayReviewAccount.normalizePhone(phoneNumber)
+            val trimmed = enteredOtp.trim()
 
-        // Only the exact Play Console Reviewer number may match the rotated reviewer OTP
-        if (PlayReviewAccount.isReviewerPhone(cleanPhone)) {
-            return PlayReviewAccount.isValidReviewerOtp(cleanPhone, trimmed)
-        }
+            if (PlayReviewAccount.isReviewerPhone(cleanPhone)) {
+                return@withContext if (PlayReviewAccount.isValidReviewerOtp(cleanPhone, trimmed)) {
+                    Result.success(null)
+                } else {
+                    Result.failure(Exception("Invalid verification code."))
+                }
+            }
 
-        if (currentOtp == null || currentPhone != cleanPhone) return false
-        if (System.currentTimeMillis() > otpExpiryTime) {
-            clear()
-            return false
-        }
-        if (failedAttempts >= MAX_ATTEMPTS) {
-            clear()
-            return false
-        }
-        return if (currentOtp == trimmed) {
-            clear()
-            true
-        } else {
-            failedAttempts++
-            false
+            val base = serverBaseUrl.trim().trimEnd('/')
+            if (!base.startsWith("https://")) {
+                return@withContext Result.failure(Exception("Phone OTP server is not configured yet."))
+            }
+
+            try {
+                val payload = JSONObject()
+                    .put("phone", cleanPhone)
+                    .put("otp", trimmed)
+                    .toString()
+
+                val req = Request.Builder()
+                    .url("$base/api/mobile/otp/verify")
+                    .post(payload.toRequestBody(JSON_MEDIA))
+                    .header("User-Agent", "Creditbuddy-App/1.7")
+                    .build()
+
+                com.example.creditbuddy.okHttp.newCall(req).execute().use { res ->
+                    val body = res.body?.string().orEmpty()
+                    val json = runCatching { JSONObject(body) }.getOrNull()
+                    if (res.isSuccessful && json?.optBoolean("success") == true) {
+                        val token = json.optString("customToken").ifBlank { null }
+                        lastCustomToken = token
+                        activePhone = null
+                        Result.success(token)
+                    } else {
+                        val err = json?.optString("error")?.takeIf { it.isNotBlank() }
+                            ?: "Invalid or expired verification code."
+                        Result.failure(Exception(err))
+                    }
+                }
+            } catch (_: Exception) {
+                Result.failure(Exception("Network error verifying code. Retry."))
+            }
         }
     }
 
+    /**
+     * Synchronous compatibility helper: strictly validates only the Play Console reviewer
+     * sandbox offline; real user OTP verification must use `verifyOtpWithServer`.
+     */
+    fun verifyOtp(phoneNumber: String, enteredOtp: String): Boolean {
+        val cleanPhone = PlayReviewAccount.normalizePhone(phoneNumber)
+        val trimmed = enteredOtp.trim()
+        if (PlayReviewAccount.isReviewerPhone(cleanPhone)) {
+            return PlayReviewAccount.isValidReviewerOtp(cleanPhone, trimmed)
+        }
+        return false
+    }
+
     fun clear() {
-        currentOtp = null
-        currentPhone = null
-        otpExpiryTime = 0L
-        failedAttempts = 0
+        activePhone = null
+        lastCustomToken = null
     }
 }
