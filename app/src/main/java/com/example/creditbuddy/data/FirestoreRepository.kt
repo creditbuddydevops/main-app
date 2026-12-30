@@ -14,47 +14,54 @@ class FirestoreRepository(private val db: AppDatabase) {
 
     private fun getUserId(): String? = auth.currentUser?.uid
 
-    // Push User to Firestore
+    // Push User to Firestore (respects C-03 hardened firestore.rules: updates only mutable profile/theme fields)
     suspend fun syncUserToCloud(user: UserEntity) {
         val uid = user.id.ifBlank { getUserId() } ?: return
         if (PlayReviewAccount.isReviewerUid(uid)) return
-        val userMap = hashMapOf<String, Any?>(
-            "id" to uid,
-            "uid" to uid,
-            "name" to user.name,
-            "phone" to user.phone,
-            "email" to user.email,
-            "creditLimit" to user.creditLimit,
-            "activeBalance" to user.activeBalance,
-            "coins" to user.coins,
-            "oneDayLimit" to user.oneDayLimit,
-            "emergencyLimit" to user.emergencyLimit,
-            "kycJson" to user.kycJson,
-            "cibilScore" to user.cibilScore,
-            "streakDays" to user.streakDays,
-            "deviceId" to user.deviceId,
-            "deviceModel" to user.deviceModel,
-            "isDarkTheme" to user.isDarkTheme,
-            "lastLoginTimestamp" to user.lastLoginTimestamp,
-            "lastSyncedAt" to System.currentTimeMillis()
-        )
+        val docRef = firestore.collection("users").document(uid)
         try {
-            val json = org.json.JSONObject(user.kycJson)
-            if (json.has("dob")) userMap["dob"] = json.getString("dob")
-            if (json.has("nameAsPerPan")) userMap["nameAsPerPan"] = json.getString("nameAsPerPan")
-            if (json.has("isPhoneVerified")) userMap["isPhoneVerified"] = json.getBoolean("isPhoneVerified")
-        } catch (e: Exception) {
-            // Ignore json parse error
-        }
-        try {
-            firestore.collection("users").document(uid)
-                .set(userMap, SetOptions.merge()).await()
-        } catch (e: Exception) {
-            e.printStackTrace()
+            val exists = docRef.get().await().exists()
+            if (!exists) {
+                val initialMap = hashMapOf<String, Any?>(
+                    "id" to uid,
+                    "uid" to uid,
+                    "name" to user.name.take(120),
+                    "phone" to user.phone.take(24),
+                    "email" to user.email.take(160),
+                    "creditLimit" to user.creditLimit.coerceIn(0.0, 1000.0),
+                    "activeBalance" to 0.0,
+                    "coins" to user.coins.coerceIn(0.0, 600.0),
+                    "oneDayLimit" to user.oneDayLimit.coerceIn(0.0, 500.0),
+                    "emergencyLimit" to user.emergencyLimit.coerceIn(0.0, 3000.0),
+                    "kycJson" to user.kycJson.take(1000),
+                    "cibilScore" to user.cibilScore.coerceIn(300, 900),
+                    "streakDays" to user.streakDays.coerceIn(0, 1),
+                    "deviceId" to user.deviceId.take(128),
+                    "deviceModel" to user.deviceModel.take(120),
+                    "isDarkTheme" to user.isDarkTheme,
+                    "lastLoginTimestamp" to user.lastLoginTimestamp,
+                    "lastSyncedAt" to System.currentTimeMillis()
+                )
+                docRef.set(initialMap).await()
+            } else {
+                val profileUpdate = hashMapOf<String, Any?>(
+                    "name" to user.name.take(120),
+                    "phone" to user.phone.take(24),
+                    "email" to user.email.take(160),
+                    "deviceId" to user.deviceId.take(128),
+                    "deviceModel" to user.deviceModel.take(120),
+                    "isDarkTheme" to user.isDarkTheme,
+                    "lastLoginTimestamp" to user.lastLoginTimestamp,
+                    "lastSyncedAt" to System.currentTimeMillis()
+                )
+                docRef.set(profileUpdate, SetOptions.merge()).await()
+            }
+        } catch (_: Exception) {
+            // Silently ignore rejected/offline sync without leaking stack traces to logcat
         }
     }
 
-    // Push Loan to Firestore
+    // Push Loan to Firestore (blocked on server by firestore.rules until backend lending API is live)
     suspend fun syncLoanToCloud(loan: LoanEntity) {
         val uid = getUserId() ?: return
         if (PlayReviewAccount.isReviewerUid(uid)) return
@@ -73,12 +80,12 @@ class FirestoreRepository(private val db: AppDatabase) {
             firestore.collection("users").document(uid)
                 .collection("loans").document(loan.id)
                 .set(loanMap, SetOptions.merge()).await()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
+            // Server-only collection under strict rules
         }
     }
 
-    // Push Transaction to Firestore
+    // Push Transaction to Firestore (blocked on server by firestore.rules until backend lending API is live)
     suspend fun syncTransactionToCloud(tx: TransactionEntity) {
         val uid = getUserId() ?: return
         if (PlayReviewAccount.isReviewerUid(uid)) return
@@ -95,8 +102,8 @@ class FirestoreRepository(private val db: AppDatabase) {
             firestore.collection("users").document(uid)
                 .collection("transactions").document(tx.id)
                 .set(txMap, SetOptions.merge()).await()
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
+            // Server-only collection under strict rules
         }
     }
 

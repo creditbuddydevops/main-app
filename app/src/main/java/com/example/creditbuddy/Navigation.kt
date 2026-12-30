@@ -469,7 +469,13 @@ fun MainNavigation(
                             viewModel.bindGoogleEmailToCurrentAccount(idToken, cb)
                         },
                         onSaveProfile = { name, phone, email, dob ->
-                            val kyc = "{\"nameAsPerPan\":\"$name\",\"dob\":\"$dob\",\"isPhoneVerified\":true,\"isEmailBound\":true,\"authProvider\":\"google+phone\"}"
+                            val kyc = org.json.JSONObject()
+                                .put("nameAsPerPan", name)
+                                .put("dob", dob)
+                                .put("isPhoneVerified", true)
+                                .put("isEmailBound", true)
+                                .put("authProvider", "google+phone")
+                                .toString()
                             viewModel.updateUserProfile(name, email, phone, kyc)
                             showDetailsFormSheet = false
                         },
@@ -598,7 +604,17 @@ fun MainNavigation(
                 }
 
                 // 8. Remote Maintenance Mode / Force Update Gate
-                val appVersionCode = 8
+                val appVersionCode = remember(context) {
+                    runCatching {
+                        val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                            pkg.longVersionCode.toInt()
+                        } else {
+                            @Suppress("DEPRECATION")
+                            pkg.versionCode
+                        }
+                    }.getOrDefault(1)
+                }
                 if (remoteAppConfig.maintenanceMode || remoteAppConfig.minAppVersionCode > appVersionCode) {
                     Box(
                         modifier = Modifier

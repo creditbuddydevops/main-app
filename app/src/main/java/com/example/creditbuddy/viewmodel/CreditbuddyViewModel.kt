@@ -171,11 +171,11 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                     val uid = firebaseUser.uid
                     RateLimiter.recordSuccessfulLogin(deviceId)
                     val existingUser = userDao.getUser(uid)
-                    val kycPayload = if (firebaseUser.phoneNumber.isNullOrBlank()) {
-                        "{\"isPhoneVerified\":false,\"isEmailBound\":true,\"authProvider\":\"google\"}"
-                    } else {
-                        "{\"isPhoneVerified\":true,\"isEmailBound\":true,\"authProvider\":\"google+phone\"}"
-                    }
+                    val kycPayload = org.json.JSONObject()
+                        .put("isPhoneVerified", !firebaseUser.phoneNumber.isNullOrBlank())
+                        .put("isEmailBound", true)
+                        .put("authProvider", if (firebaseUser.phoneNumber.isNullOrBlank()) "google" else "google+phone")
+                        .toString()
                     val updatedUser = existingUser?.copy(
                         name = firebaseUser.displayName?.ifBlank { existingUser.name } ?: existingUser.name,
                         email = firebaseUser.email?.ifBlank { existingUser.email } ?: existingUser.email,
@@ -214,7 +214,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 }
             } else {
                 RateLimiter.recordFailedLoginAttempt(deviceId)
-                _uiEvent.emit(UiEvent.ShowToast("Google Sign-In Failed: ${result.exceptionOrNull()?.message}", false))
+                _uiEvent.emit(UiEvent.ShowToast("Google sign-in failed. Please try again.", false))
                 onComplete(false)
             }
         }
@@ -225,6 +225,15 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
         WhatsAppOtpRepository.clear()
         AuthManager.signOut(context)
         currentUserId.value = ""
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // H-09 fix: wipe local PII tables & exported statements on logout
+            runCatching { db.clearAllLocalData() }
+            runCatching {
+                java.io.File(context.cacheDir, "exports").deleteRecursively()
+                context.getSharedPreferences("telemetry_prefs", android.content.Context.MODE_PRIVATE)
+                    .edit().remove("pending_crash").apply()
+            }
+        }
     }
 
     fun handlePhoneAuthSuccess(phoneNumber: String, isReviewer: Boolean = false, onComplete: () -> Unit) {
@@ -263,7 +272,11 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 coins = 600.0,
                 oneDayLimit = 500.0,
                 emergencyLimit = 3000.0,
-                kycJson = "{\"isPhoneVerified\":true,\"isEmailBound\":false,\"authProvider\":\"phone\"}",
+                kycJson = org.json.JSONObject()
+                    .put("isPhoneVerified", true)
+                    .put("isEmailBound", false)
+                    .put("authProvider", "phone")
+                    .toString(),
                 cibilScore = 765,
                 streakDays = 1,
                 deviceId = deviceId,
@@ -298,7 +311,12 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 val updated = current.copy(
                     name = nextName,
                     email = linkedEmail,
-                    kycJson = "{\"nameAsPerPan\":\"$nextName\",\"isPhoneVerified\":${current.phone.isNotBlank()},\"isEmailBound\":true,\"authProvider\":\"phone+google\"}"
+                    kycJson = org.json.JSONObject()
+                        .put("nameAsPerPan", nextName)
+                        .put("isPhoneVerified", current.phone.isNotBlank())
+                        .put("isEmailBound", true)
+                        .put("authProvider", "phone+google")
+                        .toString()
                 )
                 userDao.insertOrUpdateUser(updated)
                 firestoreRepo.syncUserToCloud(updated)
@@ -739,6 +757,8 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun resetDatabase() {
+        val isDebug = (getApplication<Application>().applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!isDebug) return
         viewModelScope.launch {
             if (isReadOnlyReviewer()) return@launch
             loanDao.deleteAllLoans()
