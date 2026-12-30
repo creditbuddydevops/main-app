@@ -206,6 +206,14 @@ service cloud.firestore {
     match /mobile_otps/{otpId} {
       allow read, write: if false;
     }
+    match /media_assets/{assetId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /media_config/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
     match /issues/{issueId} {
       allow read: if isAdmin();
       allow write: if false;

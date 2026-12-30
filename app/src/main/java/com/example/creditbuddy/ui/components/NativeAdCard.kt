@@ -14,10 +14,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.creditbuddy.theme.*
 
 @Composable
@@ -27,9 +29,13 @@ fun NativeAdCard(
     sponsorLabel: String = "SPONSORED",
     title: String = "Partner offers opening soon",
     subtitle: String = "Manage live sponsor cards & links directly from Creditbuddy Control",
-    ctaLabel: String = "Explore"
+    ctaLabel: String = "Explore",
+    mediaUrl: String = ""
 ) {
     val palette = LocalAppPalette.current
+    val safeImage = mediaUrl.trim().takeIf {
+        it.startsWith("https://") && !it.endsWith(".mp4", true) && !it.endsWith(".webm", true)
+    }
 
     Row(
         modifier = modifier
@@ -41,19 +47,31 @@ fun NativeAdCard(
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(BrandPurple),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Campaign,
-                contentDescription = sponsorLabel,
-                tint = BrandCarbon,
-                modifier = Modifier.size(22.dp)
+        if (safeImage != null) {
+            AsyncImage(
+                model = safeImage,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(BrandPurple)
             )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(BrandPurple),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Campaign,
+                    contentDescription = sponsorLabel,
+                    tint = BrandCarbon,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
         }
 
         Spacer(modifier = Modifier.width(12.dp))

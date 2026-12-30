@@ -124,6 +124,7 @@ fun LearnScreen(
                     subtitle = rm.summary,
                     content = rm.bodyMarkdown,
                     rewardCoins = rm.rewardCoins.toDouble().coerceAtLeast(1.0),
+                    coverUrl = rm.coverUrl,
                     questions = rm.questions.map { q ->
                         QuizQuestion(q.question, q.options, q.correctIndex)
                     }
@@ -390,19 +391,31 @@ fun LearnScreen(
                                     .padding(18.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isCompleted) BrandLime else badgeCol),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isCompleted) Icons.Rounded.Check else Icons.Rounded.MenuBook,
-                                        contentDescription = null,
-                                        tint = BrandCarbon,
-                                        modifier = Modifier.size(22.dp)
+                                if (module.coverUrl.startsWith("https://")) {
+                                    coil.compose.AsyncImage(
+                                        model = module.coverUrl.trim(),
+                                        contentDescription = module.title,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (isCompleted) BrandLime else badgeCol)
                                     )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isCompleted) BrandLime else badgeCol),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isCompleted) Icons.Rounded.Check else Icons.Rounded.MenuBook,
+                                            contentDescription = null,
+                                            tint = BrandCarbon,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -610,7 +623,8 @@ private data class LearnModule(
     val subtitle: String,
     val content: String,
     val questions: List<QuizQuestion>,
-    val rewardCoins: Double = 5.0
+    val rewardCoins: Double = 5.0,
+    val coverUrl: String = ""
 )
 
 private data class QuizQuestion(

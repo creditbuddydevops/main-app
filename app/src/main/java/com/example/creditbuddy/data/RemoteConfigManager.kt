@@ -26,6 +26,7 @@ data class RemoteAppConfig(
     val homeSponsorSubtitle: String = "",
     val homeSponsorCta: String = "View offer",
     val homeSponsorUrl: String = "",
+    val homeSponsorImageUrl: String = "",
     val homeSponsorEnabled: Boolean = false,
     val supportEmail: String = "support@creditbuddy.in",
     val supportPhone: String = "",
@@ -52,7 +53,9 @@ data class RemoteFestival(
     val badgeLabel: String = "EVENT",
     val ctaText: String = "",
     val ctaRoute: String = "",
-    val walletTag: String = ""
+    val walletTag: String = "",
+    val heroImageUrl: String = "",
+    val walletArtUrl: String = ""
 )
 
 data class RemoteBanner(
@@ -62,6 +65,7 @@ data class RemoteBanner(
     val placement: String = "home_top",
     val tone: String = "lavender",
     val badgeText: String = "",
+    val imageUrl: String = "",
     val ctaText: String = "",
     val ctaLink: String = "",
     val targetVersion: String = "",
@@ -80,6 +84,7 @@ data class RemoteAdSlot(
     val placement: String = "watch_earn",
     val ctaText: String = "Watch & earn",
     val targetUrl: String = "",
+    val mediaUrl: String = "",
     val rewardCoins: Int = 10,
     val durationSec: Int = 15,
     val dailyCapPerUser: Int = 5,
@@ -103,6 +108,7 @@ data class RemoteLearnModule(
     val durationMin: Int = 3,
     val rewardCoins: Int = 25,
     val difficulty: String = "Beginner",
+    val coverUrl: String = "",
     val order: Int = 1,
     val published: Boolean = true,
     val questions: List<RemoteQuizQuestion> = emptyList()
@@ -268,6 +274,7 @@ class RemoteConfigManager {
                         homeSponsorSubtitle = snap.getString("homeSponsorSubtitle") ?: "",
                         homeSponsorCta = snap.getString("homeSponsorCta") ?: "View offer",
                         homeSponsorUrl = snap.getString("homeSponsorUrl") ?: "",
+                        homeSponsorImageUrl = snap.getString("homeSponsorImageUrl") ?: "",
                         homeSponsorEnabled = snap.getBoolean("homeSponsorEnabled") ?: false,
                         supportEmail = snap.getString("supportEmail") ?: "support@creditbuddy.in",
                         supportPhone = snap.getString("supportPhone") ?: "",
@@ -302,7 +309,9 @@ class RemoteConfigManager {
                         badgeLabel = d.getString("badgeLabel") ?: "EVENT",
                         ctaText = d.getString("ctaText") ?: "",
                         ctaRoute = d.getString("ctaRoute") ?: "",
-                        walletTag = d.getString("walletTag") ?: ""
+                        walletTag = d.getString("walletTag") ?: "",
+                        heroImageUrl = d.getString("heroImageUrl") ?: "",
+                        walletArtUrl = d.getString("walletArtUrl") ?: ""
                     )
                 }
                 resolveActiveFestival(cachedFestivals, _appConfig.value.activeFestivalId)
@@ -325,6 +334,7 @@ class RemoteConfigManager {
                         placement = d.getString("placement") ?: "home_top",
                         tone = d.getString("tone") ?: "lavender",
                         badgeText = d.getString("badgeText") ?: "",
+                        imageUrl = d.getString("imageUrl") ?: "",
                         ctaText = d.getString("ctaText") ?: "",
                         ctaLink = d.getString("ctaLink") ?: "",
                         targetVersion = d.getString("targetVersion") ?: "",
@@ -351,6 +361,7 @@ class RemoteConfigManager {
                         placement = d.getString("placement") ?: "watch_earn",
                         ctaText = d.getString("ctaText") ?: "Watch & earn",
                         targetUrl = d.getString("targetUrl") ?: "",
+                        mediaUrl = d.getString("mediaUrl") ?: "",
                         rewardCoins = (d.getLong("rewardCoins") ?: 10L).toInt(),
                         durationSec = (d.getLong("durationSec") ?: 15L).toInt(),
                         dailyCapPerUser = (d.getLong("dailyCapPerUser") ?: 5L).toInt(),
@@ -387,6 +398,7 @@ class RemoteConfigManager {
                         durationMin = (d.getLong("durationMin") ?: 3L).toInt(),
                         rewardCoins = (d.getLong("rewardCoins") ?: 25L).toInt(),
                         difficulty = d.getString("difficulty") ?: "Beginner",
+                        coverUrl = d.getString("coverUrl") ?: "",
                         order = (d.getLong("order") ?: 1L).toInt(),
                         published = true,
                         questions = questions

@@ -528,6 +528,7 @@ fun HomeScreen(
                     title = remoteAppConfig.homeSponsorTitle,
                     subtitle = remoteAppConfig.homeSponsorSubtitle,
                     ctaLabel = remoteAppConfig.homeSponsorCta.ifBlank { "View" },
+                    mediaUrl = remoteAppConfig.homeSponsorImageUrl,
                     onAdClick = {
                         val url = remoteAppConfig.homeSponsorUrl.trim()
                         if (url.startsWith("https://")) {
@@ -543,6 +544,7 @@ fun HomeScreen(
                     title = topAd.title,
                     subtitle = topAd.description,
                     ctaLabel = topAd.ctaText.ifBlank { "View" },
+                    mediaUrl = topAd.mediaUrl,
                     onAdClick = {
                         val url = topAd.targetUrl.trim()
                         if (url.startsWith("https://")) {

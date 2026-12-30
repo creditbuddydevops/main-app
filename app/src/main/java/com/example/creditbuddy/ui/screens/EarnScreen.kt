@@ -176,6 +176,7 @@ fun EarnScreen(
                         title = ad.title,
                         subtitle = ad.description.ifBlank { "Partner offer spotlight" },
                         ctaLabel = ad.ctaText.ifBlank { "Open" },
+                        mediaUrl = ad.mediaUrl,
                         onAdClick = {
                             if (ad.targetUrl.startsWith("https://")) {
                                 SecurityManager.openSafeHttpsUrl(context, ad.targetUrl)

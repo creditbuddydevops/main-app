@@ -518,11 +518,25 @@ fun MainNavigation(
                             )
                         },
                         text = {
-                            Text(
-                                text = launchPopup.body,
-                                color = palette.textSecondary,
-                                fontFamily = BodyFontFamily
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                val safePopupImg = launchPopup.imageUrl.trim()
+                                if (safePopupImg.startsWith("https://")) {
+                                    coil.compose.AsyncImage(
+                                        model = safePopupImg,
+                                        contentDescription = launchPopup.title,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(150.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                    )
+                                }
+                                Text(
+                                    text = launchPopup.body,
+                                    color = palette.textSecondary,
+                                    fontFamily = BodyFontFamily
+                                )
+                            }
                         },
                         confirmButton = {
                             TextButton(onClick = {
