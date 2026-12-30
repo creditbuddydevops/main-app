@@ -387,6 +387,9 @@ fun HeroCreditCard(
     onCardClick: () -> Unit,
     userId: String = "",
     userPhone: String = "",
+    walletValidThru: String = "12/29",
+    walletTag: String = "",
+    walletAccentColor: Color = BrandLime,
     modifier: Modifier = Modifier
 ) {
     val utilizationPct = if (creditLimit > 0) ((activeBalance / creditLimit) * 100).toInt().coerceIn(0, 100) else 0
@@ -532,7 +535,7 @@ fun HeroCreditCard(
                     ) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "CREDBUD",
+                                text = if (walletTag.isNotBlank()) "CREDBUD • $walletTag" else "CREDBUD",
                                 color = BrandCarbon,
                                 fontFamily = DisplayFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
@@ -628,7 +631,7 @@ fun HeroCreditCard(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "12/29",
+                            text = walletValidThru.ifBlank { "12/29" },
                             color = BrandCarbon,
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.ExtraBold,

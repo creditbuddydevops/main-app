@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import com.example.creditbuddy.data.LoanEntity
+import com.example.creditbuddy.data.RemoteAdSlot
 import com.example.creditbuddy.data.RemoteAppConfig
 import com.example.creditbuddy.data.RemoteBanner
 import com.example.creditbuddy.data.RemoteFestival
@@ -63,6 +64,9 @@ import com.example.creditbuddy.data.TransactionEntity
 import com.example.creditbuddy.data.UserEntity
 import com.example.creditbuddy.data.parseHexColor
 import com.example.creditbuddy.theme.*
+import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import android.net.Uri
 import com.example.creditbuddy.ui.components.*
 import java.util.Locale
 
@@ -77,6 +81,9 @@ fun HomeScreen(
     remoteAppConfig: RemoteAppConfig = RemoteAppConfig(),
     activeFestival: RemoteFestival? = null,
     homeBanner: RemoteBanner? = null,
+    remoteAds: List<RemoteAdSlot> = emptyList(),
+    onDismissBanner: (String) -> Unit = {},
+    onRemoteAction: (String) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
@@ -90,6 +97,7 @@ fun HomeScreen(
 ) {
     val scrollState = rememberScrollState()
     val palette = LocalAppPalette.current
+    val context = LocalContext.current
 
     // Interactive UI states
     var balanceVisible by remember { mutableStateOf(true) }
@@ -328,11 +336,19 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(18.dp))
                     .background(bannerBg)
                     .clickable {
-                        when (homeBanner.ctaLink.lowercase()) {
+                        val link = homeBanner.ctaLink.trim()
+                        when (link.lowercase()) {
                             "earn" -> onNavigateToEarn()
                             "learn" -> onNavigateToLearn()
                             "borrow" -> onNavigateToBorrow("")
-                            else -> {}
+                            "profile" -> onNavigateToProfile()
+                            else -> {
+                                if (link.startsWith("http://") || link.startsWith("https://")) {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                                    }
+                                }
+                            }
                         }
                     }
                     .padding(14.dp)
@@ -369,6 +385,7 @@ fun HomeScreen(
                 activeLoanCount = activeLoans.size,
                 isDarkSurface = palette.isDark,
                 walletValidThru = remoteAppConfig.walletValidThru.ifBlank { "12/29" },
+                walletTag = activeFestival?.walletTag ?: "",
                 onToggleFlip = { cardFlipped = !cardFlipped }
             )
         }
@@ -906,7 +923,7 @@ fun HomeScreen(
             )
         }
 
-        if (remoteAppConfig.homeSponsorEnabled && remoteAppConfig.homeSponsorTitle.isNotBlank()) {
+        if (remoteAppConfig.enableAds && remoteAppConfig.homeSponsorEnabled && remoteAppConfig.homeSponsorTitle.isNotBlank()) {
             Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier
@@ -914,6 +931,14 @@ fun HomeScreen(
                     .clip(RoundedCornerShape(20.dp))
                     .background(if (palette.isDark) SurfaceDark else BrandWhite)
                     .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+                    .clickable(enabled = remoteAppConfig.homeSponsorUrl.isNotBlank()) {
+                        val url = remoteAppConfig.homeSponsorUrl.trim()
+                        if (url.startsWith("http://") || url.startsWith("https://")) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }
+                    }
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -951,6 +976,66 @@ fun HomeScreen(
             }
         }
 
+        val homeNativeAds = if (remoteAppConfig.enableAds) {
+            remoteAds.filter { it.placement == "home_native" && it.title.isNotBlank() }
+        } else {
+            emptyList()
+        }
+        homeNativeAds.forEach { ad ->
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
+                    .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+                    .clickable(enabled = ad.targetUrl.isNotBlank()) {
+                        val url = ad.targetUrl.trim()
+                        if (url.startsWith("http://") || url.startsWith("https://")) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                            }
+                        }
+                    }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (ad.sponsor.isNotBlank()) "SPONSORED · ${ad.sponsor.uppercase()}" else "SPONSORED",
+                        color = palette.textSecondary,
+                        fontFamily = BodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        letterSpacing = 0.6.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = ad.title,
+                        color = palette.textPrimary,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    if (ad.description.isNotBlank()) {
+                        Text(
+                            text = ad.description,
+                            color = palette.textSecondary,
+                            fontFamily = BodyFontFamily,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+                StatusPill(
+                    text = ad.ctaText.ifBlank { "View" },
+                    backgroundColor = BrandLime,
+                    textColor = BrandCarbon
+                )
+            }
+        }
+
         AnimatedVisibility(
             visible = showSimulator,
             enter = expandVertically() + fadeIn(),
@@ -982,6 +1067,7 @@ private fun FlippableHeroCard(
     activeLoanCount: Int,
     isDarkSurface: Boolean,
     walletValidThru: String = "12/29",
+    walletTag: String = "",
     onToggleFlip: () -> Unit
 ) {
     val rotation by animateFloatAsState(
@@ -1008,7 +1094,9 @@ private fun FlippableHeroCard(
                 isDarkSurface = isDarkSurface,
                 onCardClick = onToggleFlip,
                 userId = user.id,
-                userPhone = user.phone
+                userPhone = user.phone,
+                walletValidThru = walletValidThru,
+                walletTag = walletTag
             )
         } else {
             val shortRef = remember(user.id, user.phone) {

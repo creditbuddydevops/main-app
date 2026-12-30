@@ -38,8 +38,11 @@ fun BorrowScreen(
     launchRequestId: Int = 0,
     isDarkTheme: Boolean = user.isDarkTheme,
     bottomNavPadding: Dp = 96.dp,
+    borrowEnabled: Boolean = true,
     remoteBorrowConfig: RemoteBorrowConfig = RemoteBorrowConfig(),
     borrowBanner: RemoteBanner? = null,
+    onDismissBanner: (String) -> Unit = {},
+    onRemoteAction: (String) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
     onJoinWaitlist: (String) -> Unit = {},
@@ -158,7 +161,27 @@ fun BorrowScreen(
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Stacked alternating Action Pill Cards (Lime / White / Purple / White)
+        if (!borrowEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
+                    .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.PauseCircle, contentDescription = null, tint = BrandPurple, modifier = Modifier.size(32.dp))
+                    Text("Borrowing temporarily paused", color = palette.textPrimary, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Check back shortly — existing loans and history remain safe.", color = palette.textSecondary, fontFamily = BodyFontFamily, fontSize = 12.sp)
+                }
+            }
+            return@Column
+        }
+
+        // Stacked alternating Action Pill Cards (respecting remote `enabled`, limits, APR, fee, NBFC & KFS!)
+        if (remoteBorrowConfig.oneDay.enabled) {
         StaggeredEntrance(index = 0) {
             Column {
                 ActionPillCard(
@@ -193,16 +216,20 @@ fun BorrowScreen(
                     visible = expandedCard == "one-day",
                     palette = palette,
                     rows = listOf(
-                        "Limit" to "₹${user.oneDayLimit.toInt()} micro-credit",
-                        "Status" to if (isOneDayUnlocked) "Unlocked (${user.coins.toInt()} coins)" else "Need 550 coins",
-                        "Repayment" to "Midnight return, no hidden fee"
+                        "Range" to "₹${remoteBorrowConfig.oneDay.minAmount} – ₹${remoteBorrowConfig.oneDay.maxAmount}",
+                        "APR / Fee" to "${remoteBorrowConfig.oneDay.aprPercent}% APR • ${remoteBorrowConfig.oneDay.processingFeePercent}% fee",
+                        "Tenures" to remoteBorrowConfig.oneDay.tenuresDays.joinToString(", ") { "${it}d" },
+                        "Partner" to remoteBorrowConfig.oneDay.nbfcPartner,
+                        "Status" to if (remoteBorrowConfig.oneDay.comingSoon) (remoteBorrowConfig.oneDay.comingSoonTitle.ifBlank { "Coming soon" }) else "LIVE"
                     )
                 )
             }
         }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        if (remoteBorrowConfig.personal.enabled) {
         StaggeredEntrance(index = 1) {
             Column {
                 ActionPillCard(
@@ -220,16 +247,20 @@ fun BorrowScreen(
                     visible = expandedCard == "personal",
                     palette = palette,
                     rows = listOf(
-                        "Available limit" to "₹${availablePersonal.toInt()} of ₹${user.creditLimit.toInt()}",
-                        "Tenures" to "20 days or 30 days",
-                        "Disbursal" to "Direct bank account transfer"
+                        "Range" to "₹${remoteBorrowConfig.personal.minAmount} – ₹${remoteBorrowConfig.personal.maxAmount}",
+                        "APR / Fee" to "${remoteBorrowConfig.personal.aprPercent}% APR • ${remoteBorrowConfig.personal.processingFeePercent}% fee",
+                        "Tenures" to remoteBorrowConfig.personal.tenuresDays.joinToString(", ") { "${it}d" },
+                        "Partner" to remoteBorrowConfig.personal.nbfcPartner,
+                        "Status" to if (remoteBorrowConfig.personal.comingSoon) (remoteBorrowConfig.personal.comingSoonTitle.ifBlank { "Coming soon" }) else "LIVE"
                     )
                 )
             }
         }
+        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
+        if (remoteBorrowConfig.emergency.enabled) {
         StaggeredEntrance(index = 2) {
             Column {
                 ActionPillCard(
@@ -250,12 +281,15 @@ fun BorrowScreen(
                     visible = expandedCard == "emergency",
                     palette = palette,
                     rows = listOf(
-                        "Max sanction" to "Up to ₹10,000 priority",
-                        "Current limit" to "₹${user.emergencyLimit.toInt()} eligible",
-                        "Categories" to "Medical, hostel, exam fees"
+                        "Range" to "₹${remoteBorrowConfig.emergency.minAmount} – ₹${remoteBorrowConfig.emergency.maxAmount}",
+                        "APR / Fee" to "${remoteBorrowConfig.emergency.aprPercent}% APR • ${remoteBorrowConfig.emergency.processingFeePercent}% fee",
+                        "Tenures" to remoteBorrowConfig.emergency.tenuresDays.joinToString(", ") { "${it}d" },
+                        "Partner" to remoteBorrowConfig.emergency.nbfcPartner,
+                        "Status" to if (remoteBorrowConfig.emergency.comingSoon) (remoteBorrowConfig.emergency.comingSoonTitle.ifBlank { "Coming soon" }) else "LIVE"
                     )
                 )
             }
+        }
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -285,9 +319,9 @@ fun BorrowScreen(
                     visible = expandedCard == "kfs",
                     palette = palette,
                     rows = listOf(
-                        "Transparency" to "Full APR disclosure before sign",
-                        "Cooling-off" to "3-day penalty-free exit window",
-                        "Compliance" to "RBI-regulated NBFC partners"
+                        "Cooling-off" to "${remoteBorrowConfig.personal.coolingOffDays}-day penalty-free exit window",
+                        "Partner" to remoteBorrowConfig.personal.nbfcPartner,
+                        "Terms" to remoteBorrowConfig.personal.kfsTerms.ifBlank { "Full APR disclosure before sign" }
                     )
                 )
             }

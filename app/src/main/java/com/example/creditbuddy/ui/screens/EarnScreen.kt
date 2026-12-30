@@ -1,5 +1,6 @@
 package com.example.creditbuddy.ui.screens
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +40,7 @@ import com.example.creditbuddy.data.RemoteBanner
 import com.example.creditbuddy.data.RemoteEarnConfig
 import com.example.creditbuddy.data.UserEntity
 import com.example.creditbuddy.data.parseHexColor
+import com.example.creditbuddy.security.SecurityManager
 import com.example.creditbuddy.theme.*
 import com.example.creditbuddy.ui.components.*
 import com.example.creditbuddy.utils.ImageCompressor
@@ -50,9 +53,13 @@ fun EarnScreen(
     user: UserEntity,
     isDarkTheme: Boolean = user.isDarkTheme,
     bottomNavPadding: Dp = 96.dp,
+    earnEnabled: Boolean = true,
+    adsEnabled: Boolean = true,
     remoteEarnConfig: RemoteEarnConfig = RemoteEarnConfig(),
     remoteAds: List<RemoteAdSlot> = emptyList(),
     earnBanner: RemoteBanner? = null,
+    onDismissBanner: (String) -> Unit = {},
+    onRemoteAction: (String) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
     onEarnCoins: (Double, String) -> Unit,
@@ -142,7 +149,106 @@ fun EarnScreen(
             lineHeight = 38.sp
         )
 
+        if (earnBanner != null && earnBanner.title.isNotBlank()) {
+            Spacer(modifier = Modifier.height(14.dp))
+            val bannerBg = when (earnBanner.tone) {
+                "lime" -> BrandLime
+                "red" -> EmergencyRed
+                "carbon" -> BrandCarbon
+                "white" -> BrandWhite
+                else -> BrandPurple
+            }
+            val bannerInk = if (earnBanner.tone == "red" || earnBanner.tone == "carbon") BrandWhite else BrandCarbon
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bannerBg)
+                    .clickable(enabled = earnBanner.ctaLink.isNotBlank()) {
+                        val link = earnBanner.ctaLink.trim()
+                        if (link.startsWith("http://") || link.startsWith("https://")) {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                            }
+                        }
+                    }
+                    .padding(14.dp)
+            ) {
+                Text(
+                    text = earnBanner.title,
+                    color = bannerInk,
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                if (earnBanner.body.isNotBlank()) {
+                    Text(
+                        text = earnBanner.body,
+                        color = bannerInk.copy(alpha = 0.8f),
+                        fontFamily = BodyFontFamily,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(18.dp))
+
+        if (!earnEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
+                    .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.PauseCircle, contentDescription = null, tint = BrandPurple, modifier = Modifier.size(32.dp))
+                    Text("Rewards temporarily paused", color = palette.textPrimary, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Your Buddy Coins balance is safe and will be right here when rewards reopen.", color = palette.textSecondary, fontFamily = BodyFontFamily, fontSize = 12.sp)
+                }
+            }
+            return@Column
+        }
+
+        if (earnBanner != null && earnBanner.title.isNotBlank()) {
+            val bBg = when (earnBanner.tone) {
+                "lime" -> BrandLime
+                "red" -> EmergencyRed
+                "carbon" -> BrandCarbon
+                "white" -> BrandWhite
+                else -> BrandPurple
+            }
+            val bInk = if (earnBanner.tone == "red" || earnBanner.tone == "carbon") BrandWhite else BrandCarbon
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bBg)
+                    .clickable(enabled = earnBanner.ctaLink.isNotBlank()) { onRemoteAction(earnBanner.ctaLink) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(earnBanner.title, color = bInk, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    if (earnBanner.body.isNotBlank()) {
+                        Text(earnBanner.body, color = bInk.copy(alpha = 0.8f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+                    }
+                }
+                if (earnBanner.dismissible) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = bInk,
+                        modifier = Modifier.size(18.dp).clickable { onDismissBanner(earnBanner.id) }
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         // Hero Coins Balance Card (Electric Purple + Lime sticker)
         StaggeredEntrance(index = 0) {
@@ -205,7 +311,8 @@ fun EarnScreen(
 
         Spacer(modifier = Modifier.height(26.dp))
 
-        // Section 1: Daily Mini-Games (Real Animated Coin Flip & Spin Wheel)
+        // Section 1: Daily Mini-Games (respecting remote `coinFlipEnabled` & `spinWheelEnabled`)
+        if (remoteEarnConfig.coinFlipEnabled || remoteEarnConfig.spinWheelEnabled) {
         Text(
             text = "Daily mini-games",
             color = palette.textPrimary,
@@ -269,7 +376,7 @@ fun EarnScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(42.dp)
-                            .pressScale(enabled = !isFlipping) {
+                            .pressScale(enabled = !isFlipping && remoteEarnConfig.coinFlipEnabled) {
                                 isFlipping = true
                                 coinFlipResult = null
                                 coroutineScope.launch {
@@ -377,7 +484,7 @@ fun EarnScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(42.dp)
-                            .pressScale(enabled = !isSpinning) {
+                            .pressScale(enabled = !isSpinning && remoteEarnConfig.spinWheelEnabled) {
                                 isSpinning = true
                                 coroutineScope.launch {
                                     val extra = 1080f + (Random.nextInt(6) * 60f)
@@ -422,10 +529,12 @@ fun EarnScreen(
                 }
             }
         }
+        }
 
         Spacer(modifier = Modifier.height(26.dp))
 
-        // Section 2: Watch & Earn Ads
+        // Section 2: Watch & Earn Ads (respects global `enableAds` & `watchAdsEnabled`)
+        if (adsEnabled && remoteEarnConfig.watchAdsEnabled) {
         Text(
             text = "Watch & earn",
             color = palette.textPrimary,
@@ -472,9 +581,60 @@ fun EarnScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
+        val earnBannerAds = remoteAds.filter { it.placement == "earn_banner" && it.title.isNotBlank() }
+        earnBannerAds.forEach { ad ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
+                    .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+                    .clickable(enabled = ad.targetUrl.isNotBlank()) {
+                        SecurityManager.openSafeHttpsUrl(context, ad.targetUrl)
+                    }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (ad.sponsor.isNotBlank()) "SPONSORED · ${ad.sponsor.uppercase()}" else "SPONSORED",
+                        color = palette.textSecondary,
+                        fontFamily = BodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 9.sp,
+                        letterSpacing = 0.6.sp
+                    )
+                    Text(
+                        text = ad.title,
+                        color = palette.textPrimary,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    if (ad.description.isNotBlank()) {
+                        Text(
+                            text = ad.description,
+                            color = palette.textSecondary,
+                            fontFamily = BodyFontFamily,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+                StatusPill(
+                    text = ad.ctaText.ifBlank { "View" },
+                    backgroundColor = BrandLime,
+                    textColor = BrandCarbon
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+        }
+        }
+
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Section 3: Campus Ambassador Task
+        // Section 3: Campus Ambassador Task (controlled live from Earn & Rewards dashboard)
+        if (remoteEarnConfig.campusAmbassadorEnabled) {
         Text(
             text = "Campus task",
             color = palette.textPrimary,
@@ -512,14 +672,14 @@ fun EarnScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "College Ambassador",
+                            text = remoteEarnConfig.campusAmbassadorTitle.ifBlank { "College Ambassador" },
                             color = palette.textPrimary,
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "Share a story or poster on campus & upload proof",
+                            text = remoteEarnConfig.campusAmbassadorPrompt.ifBlank { "Share a story or poster on campus & upload proof" },
                             color = palette.textSecondary,
                             fontFamily = BodyFontFamily,
                             fontSize = 12.sp,
@@ -566,7 +726,7 @@ fun EarnScreen(
             }
 
             StickerTag(
-                text = "+50 COINS",
+                text = "+${remoteEarnConfig.campusAmbassadorRewardCoins} COINS",
                 backgroundColor = BrandLime,
                 textColor = BrandCarbon,
                 rotation = 6f,
@@ -576,10 +736,11 @@ fun EarnScreen(
                     .offset(x = (-12).dp, y = (-8).dp)
             )
         }
+        }
 
         Spacer(modifier = Modifier.height(26.dp))
 
-        // Section 4: Referral Tiers (Right Reference Phone Breakdown Rows!)
+        // Section 4: Referral Tiers (live from dashboard Earn & Rewards!)
         Text(
             text = "Referral limit tiers",
             color = palette.textPrimary,
@@ -598,42 +759,57 @@ fun EarnScreen(
                 .border(1.dp, palette.border, RoundedCornerShape(24.dp))
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            BreakdownCategoryRow(
-                title = "Starter Tier",
-                amountText = "₹1,000",
-                percentText = "0-4",
-                icon = Icons.Rounded.Flag,
-                badgeColor = ChartLime,
-                titleColor = palette.textPrimary,
-                subColor = palette.textSecondary
-            )
-            BreakdownCategoryRow(
-                title = "Bronze Tier",
-                amountText = "₹3,000",
-                percentText = "5-14",
-                icon = Icons.Rounded.Groups,
-                badgeColor = ChartPurple,
-                titleColor = palette.textPrimary,
-                subColor = palette.textSecondary
-            )
-            BreakdownCategoryRow(
-                title = "Silver Tier",
-                amountText = "₹6,000",
-                percentText = "15-29",
-                icon = Icons.Rounded.WorkspacePremium,
-                badgeColor = ChartPink,
-                titleColor = palette.textPrimary,
-                subColor = palette.textSecondary
-            )
-            BreakdownCategoryRow(
-                title = "Gold Tier",
-                amountText = "₹10,000",
-                percentText = "30+",
-                icon = Icons.Rounded.EmojiEvents,
-                badgeColor = ChartOrange,
-                titleColor = palette.textPrimary,
-                subColor = palette.textSecondary
-            )
+            if (remoteEarnConfig.referralTiers.isNotEmpty()) {
+                val tierColors = listOf(ChartLime, ChartPurple, ChartPink, ChartOrange, ChartBlue)
+                remoteEarnConfig.referralTiers.forEachIndexed { idx, tier ->
+                    BreakdownCategoryRow(
+                        title = tier.label.ifBlank { "Tier ${idx + 1}" },
+                        amountText = "+${tier.bonusCoins} coins",
+                        percentText = "${tier.minReferrals}+",
+                        icon = Icons.Rounded.EmojiEvents,
+                        badgeColor = tierColors[idx % tierColors.size],
+                        titleColor = palette.textPrimary,
+                        subColor = palette.textSecondary
+                    )
+                }
+            } else {
+                BreakdownCategoryRow(
+                    title = "Starter Tier",
+                    amountText = "₹1,000",
+                    percentText = "0-4",
+                    icon = Icons.Rounded.Flag,
+                    badgeColor = ChartLime,
+                    titleColor = palette.textPrimary,
+                    subColor = palette.textSecondary
+                )
+                BreakdownCategoryRow(
+                    title = "Bronze Tier",
+                    amountText = "₹3,000",
+                    percentText = "5-14",
+                    icon = Icons.Rounded.Groups,
+                    badgeColor = ChartPurple,
+                    titleColor = palette.textPrimary,
+                    subColor = palette.textSecondary
+                )
+                BreakdownCategoryRow(
+                    title = "Silver Tier",
+                    amountText = "₹6,000",
+                    percentText = "15-29",
+                    icon = Icons.Rounded.WorkspacePremium,
+                    badgeColor = ChartPink,
+                    titleColor = palette.textPrimary,
+                    subColor = palette.textSecondary
+                )
+                BreakdownCategoryRow(
+                    title = "Gold Tier",
+                    amountText = "₹10,000",
+                    percentText = "30+",
+                    icon = Icons.Rounded.EmojiEvents,
+                    badgeColor = ChartOrange,
+                    titleColor = palette.textPrimary,
+                    subColor = palette.textSecondary
+                )
+            }
         }
     }
 }

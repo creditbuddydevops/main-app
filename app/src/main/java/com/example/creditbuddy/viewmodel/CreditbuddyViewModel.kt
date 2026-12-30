@@ -32,6 +32,8 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
     val remoteLearnModules: StateFlow<List<RemoteLearnModule>> = remoteConfig.learnModules
     val remoteEarnConfig: StateFlow<RemoteEarnConfig> = remoteConfig.earnConfig
     val remoteBorrowConfig: StateFlow<RemoteBorrowConfig> = remoteConfig.borrowConfig
+    val featureFlags: StateFlow<Map<String, Any?>> = remoteConfig.featureFlags
+    val remoteUserAdminState: StateFlow<RemoteUserAdminState> = remoteConfig.userAdminState
     val userComplaints: StateFlow<List<UserComplaint>> = remoteConfig.complaints
 
     val currentUserId = MutableStateFlow<String>(AuthManager.getCurrentUser()?.uid ?: "")
@@ -96,6 +98,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             currentUserId.value = initialUid
             firestoreRepo.listenToCloudSync(viewModelScope)
             remoteConfig.listenToUserComplaints(initialUid)
+            remoteConfig.listenToUserAdminState(initialUid)
         }
 
         // Attach FirebaseAuth state listener for automatic reactive login handling
@@ -105,6 +108,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 currentUserId.value = u.uid
                 firestoreRepo.listenToCloudSync(viewModelScope)
                 remoteConfig.listenToUserComplaints(u.uid)
+                remoteConfig.listenToUserAdminState(u.uid)
             }
         }
 
@@ -202,6 +206,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                     firestoreRepo.syncUserToCloud(updatedUser)
                     firestoreRepo.listenToCloudSync(viewModelScope)
                     remoteConfig.listenToUserComplaints(uid)
+                    remoteConfig.listenToUserAdminState(uid)
                     _uiEvent.emit(UiEvent.ShowToast("Welcome ${updatedUser.name}!"))
                     onComplete(true)
                 } else {
@@ -271,6 +276,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             firestoreRepo.syncUserToCloud(updatedUser)
             firestoreRepo.listenToCloudSync(viewModelScope)
             remoteConfig.listenToUserComplaints(uid)
+            remoteConfig.listenToUserAdminState(uid)
             _uiEvent.emit(UiEvent.ShowToast("Phone verified & bound to $deviceModel"))
             onComplete()
         }

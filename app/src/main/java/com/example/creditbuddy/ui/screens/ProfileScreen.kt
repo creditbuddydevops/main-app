@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import com.example.creditbuddy.data.RemoteBanner
 import com.example.creditbuddy.data.UserComplaint
 import com.example.creditbuddy.data.UserEntity
 import com.example.creditbuddy.security.SecurityManager
@@ -33,6 +34,12 @@ fun ProfileScreen(
     bottomNavPadding: Dp = 96.dp,
     complaints: List<UserComplaint> = emptyList(),
     complaintsEnabled: Boolean = true,
+    supportEmail: String = "support@creditbuddy.in",
+    supportPhone: String = "",
+    adminNote: String = "",
+    profileBanner: RemoteBanner? = null,
+    onDismissBanner: (String) -> Unit = {},
+    onRemoteAction: (String) -> Unit = {},
     isReviewerAccount: Boolean = false,
     onOpenBindingSheet: () -> Unit = {},
     onSubmitComplaint: (category: String, subject: String, description: String, onDone: (Boolean) -> Unit) -> Unit = { _, _, _, done -> done(false) },
@@ -186,6 +193,44 @@ fun ProfileScreen(
         }
 
         Spacer(modifier = Modifier.height(22.dp))
+
+        if (profileBanner != null && profileBanner.title.isNotBlank()) {
+            val bBg = when (profileBanner.tone) {
+                "lime" -> BrandLime
+                "red" -> EmergencyRed
+                "carbon" -> BrandCarbon
+                "white" -> BrandWhite
+                else -> BrandPurple
+            }
+            val bInk = if (profileBanner.tone == "red" || profileBanner.tone == "carbon") BrandWhite else BrandCarbon
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bBg)
+                    .padding(14.dp)
+            ) {
+                Text(profileBanner.title, color = bInk, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                if (profileBanner.body.isNotBlank()) {
+                    Text(profileBanner.body, color = bInk.copy(alpha = 0.8f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+        if (adminNote.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(BrandPurple)
+                    .padding(14.dp)
+            ) {
+                Text("Account notice", color = BrandCarbon, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(adminNote, color = BrandCarbon.copy(alpha = 0.85f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         // Account Bindings (Google / Email + Phone OTP) & Reviewer Notice
         if (isReviewerAccount) {

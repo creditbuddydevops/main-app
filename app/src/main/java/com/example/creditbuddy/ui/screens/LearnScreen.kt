@@ -1,5 +1,7 @@
 package com.example.creditbuddy.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -9,6 +11,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -23,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,14 +43,18 @@ fun LearnScreen(
     streakDays: Int = 4,
     isDarkTheme: Boolean = user.isDarkTheme,
     bottomNavPadding: Dp = 96.dp,
+    learnEnabled: Boolean = true,
     remoteModules: List<RemoteLearnModule> = emptyList(),
     learnBanner: RemoteBanner? = null,
+    onDismissBanner: (String) -> Unit = {},
+    onRemoteAction: (String) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
     onQuizCompleted: (coins: Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAppPalette.current
+    val context = LocalContext.current
     val scrollState = rememberScrollState()
     var selectedModuleIndex by remember { mutableStateOf<Int?>(null) }
     val completedModules = remember { mutableStateMapOf<Int, Boolean>() }
@@ -181,6 +189,53 @@ fun LearnScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
+        if (!learnEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
+                    .border(1.dp, palette.border, RoundedCornerShape(24.dp))
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Rounded.PauseCircle, contentDescription = null, tint = BrandPurple, modifier = Modifier.size(32.dp))
+                    Text("Academy temporarily paused", color = palette.textPrimary, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("New lessons are being uploaded — check back shortly.", color = palette.textSecondary, fontFamily = BodyFontFamily, fontSize = 12.sp)
+                }
+            }
+            return@Column
+        }
+
+        if (learnBanner != null && learnBanner.title.isNotBlank()) {
+            val bBg = when (learnBanner.tone) {
+                "lime" -> BrandLime
+                "red" -> EmergencyRed
+                "carbon" -> BrandCarbon
+                "white" -> BrandWhite
+                else -> BrandPurple
+            }
+            val bInk = if (learnBanner.tone == "red" || learnBanner.tone == "carbon") BrandWhite else BrandCarbon
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(bBg)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(learnBanner.title, color = bInk, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    if (learnBanner.body.isNotBlank()) {
+                        Text(learnBanner.body, color = bInk.copy(alpha = 0.8f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
         AnimatedContent(
             targetState = selectedModuleIndex,
             transitionSpec = {
@@ -200,6 +255,49 @@ fun LearnScreen(
                         fontSize = 36.sp,
                         lineHeight = 38.sp
                     )
+
+                    if (learnBanner != null && learnBanner.title.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val bannerBg = when (learnBanner.tone) {
+                            "lime" -> BrandLime
+                            "red" -> EmergencyRed
+                            "carbon" -> BrandCarbon
+                            "white" -> BrandWhite
+                            else -> BrandPurple
+                        }
+                        val bannerInk = if (learnBanner.tone == "red" || learnBanner.tone == "carbon") BrandWhite else BrandCarbon
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(bannerBg)
+                                .clickable(enabled = learnBanner.ctaLink.isNotBlank()) {
+                                    val link = learnBanner.ctaLink.trim()
+                                    if (link.startsWith("http://") || link.startsWith("https://")) {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                                        }
+                                    }
+                                }
+                                .padding(14.dp)
+                        ) {
+                            Text(
+                                text = learnBanner.title,
+                                color = bannerInk,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                            if (learnBanner.body.isNotBlank()) {
+                                Text(
+                                    text = learnBanner.body,
+                                    color = bannerInk.copy(alpha = 0.8f),
+                                    fontFamily = BodyFontFamily,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(18.dp))
 

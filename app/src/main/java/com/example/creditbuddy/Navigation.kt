@@ -110,13 +110,26 @@ fun MainNavigation(
     val remoteLearnModules by viewModel.remoteLearnModules.collectAsState()
     val remoteEarnConfig by viewModel.remoteEarnConfig.collectAsState()
     val remoteBorrowConfig by viewModel.remoteBorrowConfig.collectAsState()
+    val remoteUserAdminState by viewModel.remoteUserAdminState.collectAsState()
     val userComplaints by viewModel.userComplaints.collectAsState()
     var dismissedPopupIds by remember { mutableStateOf(setOf<String>()) }
+    var dismissedBannerIds by remember { mutableStateOf(setOf<String>()) }
 
-    val homeBanner = remember(remoteBanners) { remoteBanners.firstOrNull { it.placement == "home_top" } }
-    val borrowBanner = remember(remoteBanners) { remoteBanners.firstOrNull { it.placement == "borrow_top" } }
-    val earnBanner = remember(remoteBanners) { remoteBanners.firstOrNull { it.placement == "earn_top" } }
-    val learnBanner = remember(remoteBanners) { remoteBanners.firstOrNull { it.placement == "learn_top" } }
+    val homeBanner = remember(remoteBanners, dismissedBannerIds) {
+        remoteBanners.firstOrNull { it.placement == "home_top" && it.id !in dismissedBannerIds }
+    }
+    val borrowBanner = remember(remoteBanners, dismissedBannerIds) {
+        remoteBanners.firstOrNull { it.placement == "borrow_top" && it.id !in dismissedBannerIds }
+    }
+    val earnBanner = remember(remoteBanners, dismissedBannerIds) {
+        remoteBanners.firstOrNull { it.placement == "earn_top" && it.id !in dismissedBannerIds }
+    }
+    val learnBanner = remember(remoteBanners, dismissedBannerIds) {
+        remoteBanners.firstOrNull { it.placement == "learn_top" && it.id !in dismissedBannerIds }
+    }
+    val profileBanner = remember(remoteBanners, dismissedBannerIds) {
+        remoteBanners.firstOrNull { it.placement == "profile_top" && it.id !in dismissedBannerIds }
+    }
     val launchPopup = remember(remoteBanners, dismissedPopupIds) {
         remoteBanners.firstOrNull { it.placement == "popup_launch" && it.id !in dismissedPopupIds }
     }
@@ -153,6 +166,24 @@ fun MainNavigation(
                         page = target,
                         animationSpec = tween(durationMillis = 380, easing = SmoothDecelEasing)
                     )
+                }
+            }
+        }
+    }
+
+    val handleRemoteAction: (String) -> Unit = remember(navigateToTab, context) {
+        { rawTarget ->
+            val target = rawTarget.trim()
+            when (target.lowercase()) {
+                "home" -> navigateToTab(0)
+                "borrow" -> navigateToTab(1)
+                "earn" -> navigateToTab(2)
+                "learn" -> navigateToTab(3)
+                "profile" -> navigateToTab(4)
+                else -> {
+                    if (target.startsWith("https://")) {
+                        com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, target)
+                    }
                 }
             }
         }
@@ -268,6 +299,9 @@ fun MainNavigation(
                                 remoteAppConfig = remoteAppConfig,
                                 activeFestival = activeFestival,
                                 homeBanner = homeBanner,
+                                remoteAds = if (remoteAppConfig.enableAds) remoteAds else emptyList(),
+                                onDismissBanner = { id -> dismissedBannerIds = dismissedBannerIds + id },
+                                onRemoteAction = handleRemoteAction,
                                 onToggleTheme = { viewModel.toggleTheme() },
                                 onNavigateToActivity = { showTransactionsOverlay = true },
                                 onNavigateToProfile = { navigateToTab(4) },
@@ -292,8 +326,11 @@ fun MainNavigation(
                                 launchRequestId = borrowRequestId,
                                 isDarkTheme = isDarkTheme,
                                 bottomNavPadding = bottomPadding,
+                                borrowEnabled = remoteAppConfig.enableBorrow,
                                 remoteBorrowConfig = remoteBorrowConfig,
                                 borrowBanner = borrowBanner,
+                                onDismissBanner = { id -> dismissedBannerIds = dismissedBannerIds + id },
+                                onRemoteAction = handleRemoteAction,
                                 onToggleTheme = { viewModel.toggleTheme() },
                                 onNavigateToActivity = { showTransactionsOverlay = true },
                                 onJoinWaitlist = { prod -> viewModel.joinWaitlist(prod) },
@@ -315,9 +352,13 @@ fun MainNavigation(
                                 user = user,
                                 isDarkTheme = isDarkTheme,
                                 bottomNavPadding = bottomPadding,
+                                earnEnabled = remoteAppConfig.enableEarn,
+                                adsEnabled = remoteAppConfig.enableAds,
                                 remoteEarnConfig = remoteEarnConfig,
                                 remoteAds = remoteAds,
                                 earnBanner = earnBanner,
+                                onDismissBanner = { id -> dismissedBannerIds = dismissedBannerIds + id },
+                                onRemoteAction = handleRemoteAction,
                                 onToggleTheme = { viewModel.toggleTheme() },
                                 onNavigateToActivity = { showTransactionsOverlay = true },
                                 onEarnCoins = { amount, reason -> viewModel.earnCoins(amount, reason) }
@@ -328,8 +369,11 @@ fun MainNavigation(
                                 streakDays = user.streakDays,
                                 isDarkTheme = isDarkTheme,
                                 bottomNavPadding = bottomPadding,
+                                learnEnabled = remoteAppConfig.enableLearn,
                                 remoteModules = remoteLearnModules,
                                 learnBanner = learnBanner,
+                                onDismissBanner = { id -> dismissedBannerIds = dismissedBannerIds + id },
+                                onRemoteAction = handleRemoteAction,
                                 onToggleTheme = { viewModel.toggleTheme() },
                                 onNavigateToActivity = { showTransactionsOverlay = true },
                                 onQuizCompleted = { coins -> viewModel.earnCoins(coins, "Academy Quiz") }
@@ -341,6 +385,12 @@ fun MainNavigation(
                                 bottomNavPadding = bottomPadding,
                                 complaints = userComplaints,
                                 complaintsEnabled = remoteAppConfig.enableComplaints,
+                                supportEmail = remoteAppConfig.supportEmail,
+                                supportPhone = remoteAppConfig.supportPhone,
+                                adminNote = remoteUserAdminState.adminNote,
+                                profileBanner = profileBanner,
+                                onDismissBanner = { id -> dismissedBannerIds = dismissedBannerIds + id },
+                                onRemoteAction = handleRemoteAction,
                                 isReviewerAccount = com.example.creditbuddy.data.PlayReviewAccount.isReviewerUid(user.id),
                                 onOpenBindingSheet = { showDetailsFormSheet = true },
                                 onSubmitComplaint = { cat, subj, desc, done ->
@@ -469,7 +519,27 @@ fun MainNavigation(
                         },
                         confirmButton = {
                             TextButton(onClick = {
+                                val link = launchPopup.ctaLink.trim()
                                 dismissedPopupIds = dismissedPopupIds + launchPopup.id
+                                when (link.lowercase()) {
+                                    "home" -> navigateToTab(0)
+                                    "borrow" -> navigateToTab(1)
+                                    "earn" -> navigateToTab(2)
+                                    "learn" -> navigateToTab(3)
+                                    "profile" -> navigateToTab(4)
+                                    else -> {
+                                        if (link.startsWith("http://") || link.startsWith("https://")) {
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(
+                                                        android.content.Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse(link)
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }) {
                                 Text(
                                     text = launchPopup.ctaText.ifBlank { "Got it" },
@@ -481,8 +551,60 @@ fun MainNavigation(
                     )
                 }
 
+                // 7b. Account Frozen / Banned Admin Gate
+                if (remoteUserAdminState.isFrozen || remoteUserAdminState.isBanned) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(BrandCarbon)
+                            .padding(28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(28.dp))
+                                .background(SurfaceDark)
+                                .border(1.dp, EmergencyRed, RoundedCornerShape(28.dp))
+                                .padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = if (remoteUserAdminState.isBanned) "Account suspended" else "Account temporarily frozen",
+                                color = BrandWhite,
+                                fontFamily = DisplayFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 21.sp
+                            )
+                            Text(
+                                text = remoteUserAdminState.adminNote.ifBlank {
+                                    "Please contact ${remoteAppConfig.supportEmail.ifBlank { "support@creditbuddy.in" }} for help."
+                                },
+                                color = TextMutedDark,
+                                fontFamily = BodyFontFamily,
+                                fontSize = 13.sp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(BrandLime)
+                                    .clickable {
+                                        viewModel.signOut(context)
+                                        localAuthOverride = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Sign out", color = BrandCarbon, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 // 8. Remote Maintenance Mode / Force Update Gate
-                val appVersionCode = 7
+                val appVersionCode = 8
                 if (remoteAppConfig.maintenanceMode || remoteAppConfig.minAppVersionCode > appVersionCode) {
                     Box(
                         modifier = Modifier

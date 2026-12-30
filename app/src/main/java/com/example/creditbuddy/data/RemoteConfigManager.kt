@@ -15,9 +15,10 @@ data class RemoteAppConfig(
     val maintenanceMessage: String = "We are upgrading Creditbuddy systems. Please check back shortly.",
     val maintenanceEta: String = "",
     val minAppVersionCode: Int = 1,
-    val latestAppVersionName: String = "1.3",
+    val latestAppVersionName: String = "1.6",
     val forceUpdateMessage: String = "A newer version of Creditbuddy is required to continue.",
     val updateUrl: String = "",
+    val activeFestivalId: String = "",
     val walletMotto: String = "YOUR CREDIT. YOUR RULES.",
     val walletValidThru: String = "12/29",
     val homeTickerText: String = "",
@@ -26,6 +27,8 @@ data class RemoteAppConfig(
     val homeSponsorCta: String = "View offer",
     val homeSponsorUrl: String = "",
     val homeSponsorEnabled: Boolean = false,
+    val supportEmail: String = "support@creditbuddy.in",
+    val supportPhone: String = "",
     val enableComplaints: Boolean = true,
     val enableAds: Boolean = true,
     val enableLearn: Boolean = true,
@@ -61,9 +64,12 @@ data class RemoteBanner(
     val badgeText: String = "",
     val ctaText: String = "",
     val ctaLink: String = "",
+    val targetVersion: String = "",
     val dismissible: Boolean = true,
     val enabled: Boolean = true,
-    val priority: Int = 0
+    val priority: Int = 0,
+    val startAt: String = "",
+    val endAt: String = ""
 )
 
 data class RemoteAdSlot(
@@ -109,6 +115,13 @@ data class RemoteWheelSlice(
     val colorHex: String = "#D8FF54"
 )
 
+data class RemoteReferralTier(
+    val label: String = "",
+    val minReferrals: Int = 1,
+    val bonusCoins: Int = 100,
+    val perk: String = ""
+)
+
 data class RemoteEarnConfig(
     val coinFlipEnabled: Boolean = true,
     val coinFlipRewardWin: Int = 20,
@@ -122,11 +135,13 @@ data class RemoteEarnConfig(
     val watchAdsDefaultCoins: Int = 10,
     val campusAmbassadorEnabled: Boolean = true,
     val campusAmbassadorTitle: String = "Campus Ambassador",
-    val campusAmbassadorPrompt: String = "Share Creditbuddy with 5 classmates to unlock bonus credit coins.",
+    val campusAmbassadorPrompt: String = "Share Creditbuddy with classmates to earn bonus coins.",
     val campusAmbassadorRewardCoins: Int = 50,
     val referralCodePrefix: String = "CB",
     val referralRewardInviter: Int = 100,
-    val referralRewardInvitee: Int = 50
+    val referralRewardInvitee: Int = 50,
+    val referralTiers: List<RemoteReferralTier> = emptyList(),
+    val dailyStreakBonusCoins: Int = 15
 )
 
 data class RemoteLoanProduct(
@@ -154,6 +169,12 @@ data class RemoteBorrowConfig(
     val emergency: RemoteLoanProduct = RemoteLoanProduct(displayName = "Emergency Line")
 )
 
+data class RemoteUserAdminState(
+    val isFrozen: Boolean = false,
+    val isBanned: Boolean = false,
+    val adminNote: String = ""
+)
+
 data class UserComplaint(
     val id: String = "",
     val userId: String = "",
@@ -174,7 +195,9 @@ class RemoteConfigManager {
 
     private val registrations = mutableListOf<ListenerRegistration>()
     private var complaintsReg: ListenerRegistration? = null
+    private var userAdminReg: ListenerRegistration? = null
     private var started = false
+    private var cachedFestivals: List<RemoteFestival> = emptyList()
 
     private val _appConfig = MutableStateFlow(RemoteAppConfig())
     val appConfig: StateFlow<RemoteAppConfig> = _appConfig.asStateFlow()
@@ -197,8 +220,28 @@ class RemoteConfigManager {
     private val _borrowConfig = MutableStateFlow(RemoteBorrowConfig())
     val borrowConfig: StateFlow<RemoteBorrowConfig> = _borrowConfig.asStateFlow()
 
+    private val _featureFlags = MutableStateFlow<Map<String, Any?>>(emptyMap())
+    val featureFlags: StateFlow<Map<String, Any?>> = _featureFlags.asStateFlow()
+
+    private val _userAdminState = MutableStateFlow(RemoteUserAdminState())
+    val userAdminState: StateFlow<RemoteUserAdminState> = _userAdminState.asStateFlow()
+
     private val _complaints = MutableStateFlow<List<UserComplaint>>(emptyList())
     val complaints: StateFlow<List<UserComplaint>> = _complaints.asStateFlow()
+
+    private fun resolveActiveFestival(list: List<RemoteFestival>, preferredId: String) {
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val eligible = list.filter { f ->
+            f.enabled &&
+                (f.startAt.isBlank() || today >= f.startAt) &&
+                (f.endAt.isBlank() || today <= f.endAt)
+        }
+        _activeFestival.value = if (preferredId.isNotBlank()) {
+            eligible.firstOrNull { it.id == preferredId } ?: eligible.maxByOrNull { it.priority }
+        } else {
+            eligible.maxByOrNull { it.priority }
+        }
+    }
 
     fun startListening() {
         val firestore = db ?: return
@@ -208,15 +251,16 @@ class RemoteConfigManager {
         registrations += firestore.collection("app_config").document("global")
             .addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
-                    _appConfig.value = RemoteAppConfig(
+                    val cfg = RemoteAppConfig(
                         maintenanceMode = snap.getBoolean("maintenanceMode") ?: false,
                         maintenanceTitle = snap.getString("maintenanceTitle") ?: "Scheduled Maintenance",
                         maintenanceMessage = snap.getString("maintenanceMessage") ?: "We are upgrading Creditbuddy systems.",
                         maintenanceEta = snap.getString("maintenanceEta") ?: "",
                         minAppVersionCode = (snap.getLong("minAppVersionCode") ?: 1L).toInt(),
-                        latestAppVersionName = snap.getString("latestAppVersionName") ?: "1.3",
+                        latestAppVersionName = snap.getString("latestAppVersionName") ?: "1.6",
                         forceUpdateMessage = snap.getString("forceUpdateMessage") ?: "Please update Creditbuddy to continue.",
                         updateUrl = snap.getString("updateUrl") ?: "",
+                        activeFestivalId = snap.getString("activeFestivalId") ?: "",
                         walletMotto = snap.getString("walletMotto") ?: "YOUR CREDIT. YOUR RULES.",
                         walletValidThru = snap.getString("walletValidThru") ?: "12/29",
                         homeTickerText = snap.getString("homeTickerText") ?: "",
@@ -225,33 +269,30 @@ class RemoteConfigManager {
                         homeSponsorCta = snap.getString("homeSponsorCta") ?: "View offer",
                         homeSponsorUrl = snap.getString("homeSponsorUrl") ?: "",
                         homeSponsorEnabled = snap.getBoolean("homeSponsorEnabled") ?: false,
+                        supportEmail = snap.getString("supportEmail") ?: "support@creditbuddy.in",
+                        supportPhone = snap.getString("supportPhone") ?: "",
                         enableComplaints = snap.getBoolean("enableComplaints") ?: true,
                         enableAds = snap.getBoolean("enableAds") ?: true,
                         enableLearn = snap.getBoolean("enableLearn") ?: true,
                         enableEarn = snap.getBoolean("enableEarn") ?: true,
                         enableBorrow = snap.getBoolean("enableBorrow") ?: true
                     )
+                    _appConfig.value = cfg
+                    resolveActiveFestival(cachedFestivals, cfg.activeFestivalId)
                 }
             }
 
         registrations += firestore.collection("festivals")
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
-                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                val active = snap.documents.mapNotNull { d ->
-                    val enabled = d.getBoolean("enabled") ?: false
-                    if (!enabled) return@mapNotNull null
-                    val startAt = (d.getString("startAt") ?: "").take(10)
-                    val endAt = (d.getString("endAt") ?: "").take(10)
-                    if (startAt.isNotBlank() && today < startAt) return@mapNotNull null
-                    if (endAt.isNotBlank() && today > endAt) return@mapNotNull null
+                cachedFestivals = snap.documents.map { d ->
                     RemoteFestival(
                         id = d.id,
                         name = d.getString("name") ?: "",
-                        enabled = true,
+                        enabled = d.getBoolean("enabled") ?: false,
                         priority = (d.getLong("priority") ?: 0L).toInt(),
-                        startAt = startAt,
-                        endAt = endAt,
+                        startAt = (d.getString("startAt") ?: "").take(10),
+                        endAt = (d.getString("endAt") ?: "").take(10),
                         accentHex = d.getString("accentHex") ?: "#D8FF54",
                         secondaryHex = d.getString("secondaryHex") ?: "#C575F8",
                         bannerBgHex = d.getString("bannerBgHex") ?: "#181818",
@@ -263,15 +304,20 @@ class RemoteConfigManager {
                         ctaRoute = d.getString("ctaRoute") ?: "",
                         walletTag = d.getString("walletTag") ?: ""
                     )
-                }.maxByOrNull { it.priority }
-                _activeFestival.value = active
+                }
+                resolveActiveFestival(cachedFestivals, _appConfig.value.activeFestivalId)
             }
 
         registrations += firestore.collection("banners")
             .addSnapshotListener { snap, _ ->
                 if (snap == null) return@addSnapshotListener
+                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
                 val list = snap.documents.mapNotNull { d ->
                     if (d.getBoolean("enabled") != true) return@mapNotNull null
+                    val startAt = (d.getString("startAt") ?: "").take(10)
+                    val endAt = (d.getString("endAt") ?: "").take(10)
+                    if (startAt.isNotBlank() && today < startAt) return@mapNotNull null
+                    if (endAt.isNotBlank() && today > endAt) return@mapNotNull null
                     RemoteBanner(
                         id = d.id,
                         title = d.getString("title") ?: "",
@@ -281,9 +327,12 @@ class RemoteConfigManager {
                         badgeText = d.getString("badgeText") ?: "",
                         ctaText = d.getString("ctaText") ?: "",
                         ctaLink = d.getString("ctaLink") ?: "",
+                        targetVersion = d.getString("targetVersion") ?: "",
                         dismissible = d.getBoolean("dismissible") ?: true,
                         enabled = true,
-                        priority = (d.getLong("priority") ?: 0L).toInt()
+                        priority = (d.getLong("priority") ?: 0L).toInt(),
+                        startAt = startAt,
+                        endAt = endAt
                     )
                 }.sortedByDescending { it.priority }
                 _banners.value = list
@@ -359,6 +408,16 @@ class RemoteConfigManager {
                             colorHex = m["colorHex"]?.toString() ?: "#D8FF54"
                         )
                     }
+                    val rawTiers = snap.get("referralTiers") as? List<*> ?: emptyList<Any>()
+                    val tiers = rawTiers.mapNotNull { tAny ->
+                        val m = tAny as? Map<*, *> ?: return@mapNotNull null
+                        RemoteReferralTier(
+                            label = m["label"]?.toString() ?: "",
+                            minReferrals = (m["minReferrals"] as? Number)?.toInt() ?: 1,
+                            bonusCoins = (m["bonusCoins"] as? Number)?.toInt() ?: 0,
+                            perk = m["perk"]?.toString() ?: ""
+                        )
+                    }
                     _earnConfig.value = RemoteEarnConfig(
                         coinFlipEnabled = snap.getBoolean("coinFlipEnabled") ?: true,
                         coinFlipRewardWin = (snap.getLong("coinFlipRewardWin") ?: 20L).toInt(),
@@ -376,7 +435,9 @@ class RemoteConfigManager {
                         campusAmbassadorRewardCoins = (snap.getLong("campusAmbassadorRewardCoins") ?: 50L).toInt(),
                         referralCodePrefix = snap.getString("referralCodePrefix") ?: "CB",
                         referralRewardInviter = (snap.getLong("referralRewardInviter") ?: 100L).toInt(),
-                        referralRewardInvitee = (snap.getLong("referralRewardInvitee") ?: 50L).toInt()
+                        referralRewardInvitee = (snap.getLong("referralRewardInvitee") ?: 50L).toInt(),
+                        referralTiers = tiers,
+                        dailyStreakBonusCoins = (snap.getLong("dailyStreakBonusCoins") ?: 15L).toInt()
                     )
                 }
             }
@@ -414,12 +475,41 @@ class RemoteConfigManager {
                     )
                 }
             }
+
+        registrations += firestore.collection("feature_flags")
+            .addSnapshotListener { snap, _ ->
+                if (snap == null) return@addSnapshotListener
+                val map = mutableMapOf<String, Any?>()
+                for (d in snap.documents) {
+                    map[d.id] = d.get("value")
+                }
+                _featureFlags.value = map
+            }
+    }
+
+    fun listenToUserAdminState(userId: String) {
+        userAdminReg?.remove()
+        val firestore = db ?: return
+        if (userId.isBlank() || PlayReviewAccount.isReviewerUid(userId)) {
+            _userAdminState.value = RemoteUserAdminState()
+            return
+        }
+        userAdminReg = firestore.collection("users").document(userId)
+            .addSnapshotListener { snap, _ ->
+                if (snap != null && snap.exists()) {
+                    _userAdminState.value = RemoteUserAdminState(
+                        isFrozen = snap.getBoolean("isFrozen") ?: false,
+                        isBanned = snap.getBoolean("isBanned") ?: false,
+                        adminNote = snap.getString("adminNote") ?: ""
+                    )
+                }
+            }
     }
 
     fun listenToUserComplaints(userId: String) {
         complaintsReg?.remove()
         val firestore = db ?: return
-        if (userId.isBlank()) {
+        if (userId.isBlank() || PlayReviewAccount.isReviewerUid(userId)) {
             _complaints.value = emptyList()
             return
         }
@@ -452,6 +542,10 @@ class RemoteConfigManager {
         description: String,
         onResult: (Boolean, String) -> Unit
     ) {
+        if (PlayReviewAccount.isReviewerUid(userId)) {
+            onResult(false, PlayReviewAccount.READ_ONLY_MESSAGE)
+            return
+        }
         val firestore = db ?: run {
             onResult(false, "Cloud service unavailable")
             return
@@ -483,6 +577,10 @@ class RemoteConfigManager {
         productType: String = "all",
         onResult: (Boolean, String) -> Unit
     ) {
+        if (PlayReviewAccount.isReviewerUid(userId)) {
+            onResult(false, PlayReviewAccount.READ_ONLY_MESSAGE)
+            return
+        }
         val firestore = db ?: run {
             onResult(false, "Cloud service unavailable")
             return
@@ -510,6 +608,8 @@ class RemoteConfigManager {
         registrations.clear()
         complaintsReg?.remove()
         complaintsReg = null
+        userAdminReg?.remove()
+        userAdminReg = null
         started = false
     }
 }
