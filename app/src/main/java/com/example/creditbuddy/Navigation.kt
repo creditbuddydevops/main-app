@@ -482,7 +482,7 @@ fun MainNavigation(
                 }
 
                 // 8. Remote Maintenance Mode / Force Update Gate
-                val appVersionCode = 6
+                val appVersionCode = 7
                 if (remoteAppConfig.maintenanceMode || remoteAppConfig.minAppVersionCode > appVersionCode) {
                     Box(
                         modifier = Modifier

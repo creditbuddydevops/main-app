@@ -26,8 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.creditbuddy.data.PlayReviewAccount
 import com.example.creditbuddy.data.WhatsAppOtpRepository
@@ -105,16 +107,8 @@ fun SplashFlowScreen(
         }
     }
 
-    // 0: Swipeable 3-Slide Showcase, 1: Auth & RBI Consent (no splash delay!)
+    // 0: Swipeable 3-Slide Showcase, 1: Sign-in (no splash delay!)
     var stage by remember { mutableIntStateOf(0) }
-
-    // Consent Checkboxes (all preserved!)
-    var consentKyc by remember { mutableStateOf(true) }
-    var consentBureau by remember { mutableStateOf(true) }
-    var consentIncome by remember { mutableStateOf(true) }
-    var consentPartner by remember { mutableStateOf(true) }
-    val acceptedCount = listOf(consentKyc, consentBureau, consentIncome, consentPartner).count { it }
-    val isAllConsentChecked = acceptedCount == 4
 
     Box(
         modifier = modifier
@@ -122,6 +116,7 @@ fun SplashFlowScreen(
             .background(BrandCarbon)
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
     ) {
         // Subtle architectural corner registration marks (pure flat ink, zero gradients/particles)
         CornerRegistrationMarks(
@@ -152,12 +147,6 @@ fun SplashFlowScreen(
                 )
 
                 else -> AuthConsentStage(
-                    consentKyc = consentKyc,
-                    consentBureau = consentBureau,
-                    consentIncome = consentIncome,
-                    consentPartner = consentPartner,
-                    acceptedCount = acceptedCount,
-                    isAllConsentChecked = isAllConsentChecked,
                     isSigningIn = isSigningIn,
                     authTab = authTab,
                     phoneInput = phoneInput,
@@ -167,16 +156,6 @@ fun SplashFlowScreen(
                     isVerifyingOtp = isVerifyingOtp,
                     resendCountdown = resendCountdown,
                     errorMessage = otpErrorMessage,
-                    onToggleKyc = { consentKyc = it },
-                    onToggleBureau = { consentBureau = it },
-                    onToggleIncome = { consentIncome = it },
-                    onTogglePartner = { consentPartner = it },
-                    onToggleAll = { checked ->
-                        consentKyc = checked
-                        consentBureau = checked
-                        consentIncome = checked
-                        consentPartner = checked
-                    },
                     onSelectAuthTab = {
                         authTab = it
                         otpErrorMessage = null
@@ -190,7 +169,7 @@ fun SplashFlowScreen(
                         otpErrorMessage = null
                     },
                     onSendOtp = {
-                        if (isAllConsentChecked && phoneInput.length == 10 && !isSendingOtp) {
+                        if (phoneInput.length == 10 && !isSendingOtp) {
                             isSendingOtp = true
                             otpErrorMessage = null
                             scope.launch {
@@ -226,7 +205,7 @@ fun SplashFlowScreen(
                     },
                     onBack = { stage = 0 },
                     onGoogleClick = {
-                        if (isAllConsentChecked && !isSigningIn) {
+                        if (!isSigningIn) {
                             isSigningIn = true
                             otpErrorMessage = null
                             val client = com.example.creditbuddy.data.AuthManager.getGoogleSignInClient(context)
@@ -779,12 +758,6 @@ private fun SlideDonutClarity() {
 
 @Composable
 private fun AuthConsentStage(
-    consentKyc: Boolean,
-    consentBureau: Boolean,
-    consentIncome: Boolean,
-    consentPartner: Boolean,
-    acceptedCount: Int,
-    isAllConsentChecked: Boolean,
     isSigningIn: Boolean,
     authTab: String,
     phoneInput: String,
@@ -794,11 +767,6 @@ private fun AuthConsentStage(
     isVerifyingOtp: Boolean,
     resendCountdown: Int,
     errorMessage: String?,
-    onToggleKyc: (Boolean) -> Unit,
-    onToggleBureau: (Boolean) -> Unit,
-    onToggleIncome: (Boolean) -> Unit,
-    onTogglePartner: (Boolean) -> Unit,
-    onToggleAll: (Boolean) -> Unit,
     onSelectAuthTab: (String) -> Unit,
     onPhoneChange: (String) -> Unit,
     onOtpChange: (String) -> Unit,
@@ -808,12 +776,17 @@ private fun AuthConsentStage(
     onBack: () -> Unit,
     onGoogleClick: () -> Unit
 ) {
+    val scrollState = rememberScrollState()
+    LaunchedEffect(otpSent, authTab) {
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 24.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         Column {
             Row(
@@ -829,15 +802,15 @@ private fun AuthConsentStage(
                     iconTint = BrandCarbon
                 )
                 StickerTag(
-                    text = "RBI COMPLIANT",
+                    text = "SECURE SIGN-IN",
                     backgroundColor = BrandLime,
                     textColor = BrandCarbon,
-                    rotation = 5f,
+                    rotation = 4f,
                     fontSize = 10.sp
                 )
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
             EditorialHeadline(
                 mainText = "Ready to get",
@@ -851,94 +824,15 @@ private fun AuthConsentStage(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Sign in with Google to activate your account, track your CIBIL profile, and claim starter Buddy Coins.",
+                text = "Sign in with your mobile number or Google account to continue.",
                 color = TextMutedDark,
                 fontFamily = BodyFontFamily,
                 fontSize = 14.sp,
                 lineHeight = 21.sp
             )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Starter bonus highlight strip
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(BrandPurple)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(BrandCarbon),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = BrandLime,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "600 starter Buddy Coins",
-                            color = BrandCarbon,
-                            fontFamily = DisplayFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp
-                        )
-                        Text(
-                            text = "Ready as soon as you sign in",
-                            color = BrandCarbon.copy(alpha = 0.78f),
-                            fontFamily = BodyFontFamily,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Regulatory consent",
-                    color = BrandWhite,
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-                StatusPill(
-                    text = if (isAllConsentChecked) "4/4 ready" else "$acceptedCount/4 • Accept all",
-                    backgroundColor = if (isAllConsentChecked) BrandLime else SurfaceDarkAlt,
-                    textColor = if (isAllConsentChecked) BrandCarbon else TextMutedDark,
-                    modifier = Modifier.pressScale { onToggleAll(!isAllConsentChecked) }
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ConsentCardRow(consentKyc, onToggleKyc, "Digital KYC verification")
-                ConsentCardRow(consentBureau, onToggleBureau, "CIBIL / credit bureau report check")
-                ConsentCardRow(consentIncome, onToggleIncome, "Credit assessment & transaction scoring")
-                ConsentCardRow(consentPartner, onTogglePartner, "Sharing details with RBI-registered NBFCs")
-            }
         }
 
-        Column(modifier = Modifier.padding(top = 24.dp)) {
+        Column {
             // Method Switcher: Phone OTP vs Google Account
             Row(
                 modifier = Modifier
@@ -991,7 +885,13 @@ private fun AuthConsentStage(
                                 Text("+91 ", color = BrandLime, fontWeight = FontWeight.Bold)
                             },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { onSendOtp() }
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -1011,9 +911,9 @@ private fun AuthConsentStage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp)
-                                .pressScale(enabled = isAllConsentChecked && phoneInput.length == 10 && !isSendingOtp, onClick = onSendOtp)
+                                .pressScale(enabled = phoneInput.length == 10 && !isSendingOtp, onClick = onSendOtp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (isAllConsentChecked && phoneInput.length == 10) BrandLime else SurfaceDarkAlt),
+                                .background(if (phoneInput.length == 10) BrandLime else SurfaceDarkAlt),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isSendingOtp) {
@@ -1021,7 +921,7 @@ private fun AuthConsentStage(
                             } else {
                                 Text(
                                     text = "Send 6-digit OTP",
-                                    color = if (isAllConsentChecked && phoneInput.length == 10) BrandCarbon else TextMutedDark,
+                                    color = if (phoneInput.length == 10) BrandCarbon else TextMutedDark,
                                     fontFamily = DisplayFontFamily,
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 15.sp
@@ -1054,7 +954,13 @@ private fun AuthConsentStage(
                         BasicTextField(
                             value = otpInput,
                             onValueChange = onOtpChange,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { onVerifyOtp() }
+                            ),
                             modifier = Modifier.fillMaxWidth(),
                             decorationBox = {
                                 Row(
@@ -1136,9 +1042,9 @@ private fun AuthConsentStage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(60.dp)
-                    .pressScale(enabled = isAllConsentChecked && !isSigningIn, onClick = onGoogleClick)
+                    .pressScale(enabled = !isSigningIn, onClick = onGoogleClick)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (isAllConsentChecked) BrandLime else SurfaceDarkAlt),
+                    .background(BrandLime),
                 contentAlignment = Alignment.Center
             ) {
                 if (isSigningIn) {
@@ -1168,17 +1074,17 @@ private fun AuthConsentStage(
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(if (isAllConsentChecked) BrandCarbon else SurfaceDark),
+                                .background(BrandCarbon),
                             contentAlignment = Alignment.Center
                         ) {
                             GoogleMarkGraphic(
                                 modifier = Modifier.size(16.dp),
-                                tintFallback = if (isAllConsentChecked) BrandWhite else TextMutedDark
+                                tintFallback = BrandWhite
                             )
                         }
                         Text(
                             text = "Continue with Google",
-                            color = if (isAllConsentChecked) BrandCarbon else TextMutedDark,
+                            color = BrandCarbon,
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 16.sp
