@@ -1,0 +1,172 @@
+rules_version = '2';
+
+// Unified strict Firestore security rules for Firebase project `creditbuddy-main`.
+// Both Android app (`credbud_app`) and web control dashboard (`credbud_ecosystem`) share this project.
+// All dashboard admin writes & auditor/MFA collections go exclusively through the Admin SDK.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function doesNotEscalateUserRole() {
+      let protectedKeys = ['role', 'admin', 'isAdmin', 'banned', 'isBanned', 'isFrozen', 'updatedByAdminAt', 'updatedByAdminUid'];
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(protectedKeys);
+    }
+
+    // ---- Users & Financial Subcollections ----
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isOwner(userId)
+        && !request.resource.data.keys().hasAny(['role', 'admin', 'isAdmin', 'banned', 'isBanned']);
+      allow update: if isAdmin() || (isOwner(userId) && doesNotEscalateUserRole());
+      allow delete: if isAdmin();
+
+      match /loans/{loanId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow write: if isOwner(userId) || isAdmin();
+      }
+
+      match /transactions/{txId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) || isAdmin();
+        allow update, delete: if isAdmin();
+      }
+    }
+
+    // ---- Remote Control Collections (Public Read, Admin Write) ----
+    match /app_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /feature_flags/{flagKey} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /festivals/{eventId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /ads/{adId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /learn_modules/{moduleId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /earn_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /borrow_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+    match /incidents/{incidentId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---- User Support Complaints ----
+    match /complaints/{complaintId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && isBoundedString(request.resource.data.subject, 120)
+        && isBoundedString(request.resource.data.description, 1500);
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Borrow Launch Waitlist ----
+    match /waitlist/{entryId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- Telemetry Ingestion ----
+    match /app_logs/{docId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isAdmin();
+    }
+    match /events/{docId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isAdmin();
+    }
+    match /sessions/{docId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isAdmin();
+    }
+    match /presence/{presenceId} {
+      allow create, update: if isOwner(presenceId) || isAdmin();
+      allow read, delete: if isAdmin();
+    }
+
+    // ---- Server-Only Auditor, MFA, Secrets, Audit & Metrics ----
+    match /auditor/{uid} {
+      allow read, write: if false;
+      match /events/{eventId} {
+        allow read, write: if false;
+      }
+    }
+    match /auditor_invites/{inviteId} {
+      allow read, write: if false;
+    }
+    match /auditor_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+    match /auditor_secrets/{uid} {
+      allow read, write: if false;
+    }
+    match /auditor_otps/{otpId} {
+      allow read, write: if false;
+    }
+    match /admin_secrets/{uid} {
+      allow read, write: if false;
+    }
+    match /admin_audit/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /admin_team/{docId} {
+      allow read, write: if false;
+    }
+    match /metrics_hourly/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /metrics_daily/{docId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "749085018510",
+    "project_id": "creditbuddy-main",
+    "storage_bucket": "creditbuddy-main.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:749085018510:android:bea771ae22f60cbbb4bcdf",
+        "android_client_info": {
+          "package_name": "com.example.creditbuddy"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "749085018510-rpq1qiijaeghqpj288mlgeljhervrck4.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.creditbuddy",
+            "certificate_hash": "c869536990a9fc4d2a64e32e969528c686a9028c"
+          }
+        },
+        {
+          "client_id": "749085018510-118cnlkrdvgfqgjjufc9rhrimsh5g6ha.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAjJN6usqj58gykgZUizueo4KIcc0d0ffI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "749085018510-118cnlkrdvgfqgjjufc9rhrimsh5g6ha.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
