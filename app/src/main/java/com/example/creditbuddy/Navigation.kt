@@ -297,6 +297,7 @@ fun MainNavigation(
                                 isDarkTheme = isDarkTheme,
                                 bottomNavPadding = bottomPadding,
                                 remoteAppConfig = remoteAppConfig,
+                                remoteBorrowConfig = remoteBorrowConfig,
                                 activeFestival = activeFestival,
                                 homeBanner = homeBanner,
                                 remoteAds = if (remoteAppConfig.enableAds) remoteAds else emptyList(),
@@ -528,15 +529,8 @@ fun MainNavigation(
                                     "learn" -> navigateToTab(3)
                                     "profile" -> navigateToTab(4)
                                     else -> {
-                                        if (link.startsWith("http://") || link.startsWith("https://")) {
-                                            runCatching {
-                                                context.startActivity(
-                                                    android.content.Intent(
-                                                        android.content.Intent.ACTION_VIEW,
-                                                        android.net.Uri.parse(link)
-                                                    )
-                                                )
-                                            }
+                                        if (link.startsWith("https://")) {
+                                            com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
                                         }
                                     }
                                 }

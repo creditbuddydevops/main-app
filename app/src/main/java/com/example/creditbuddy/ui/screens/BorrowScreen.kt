@@ -186,7 +186,7 @@ fun BorrowScreen(
             Column {
                 ActionPillCard(
                     title = remoteBorrowConfig.oneDay.displayName.ifBlank { "One Day Cash" },
-                    subtitle = "${if (remoteBorrowConfig.oneDay.comingSoon) "Coming soon" else "LIVE"} • ${remoteBorrowConfig.oneDay.aprPercent}% APR • Up to ₹${user.oneDayLimit.toInt()}",
+                    subtitle = if (remoteBorrowConfig.oneDay.comingSoon) "Coming soon • Tap to preview terms" else "LIVE • ${remoteBorrowConfig.oneDay.aprPercent}% APR • Up to ₹${user.oneDayLimit.toInt()}",
                     icon = Icons.Rounded.Add,
                     backgroundColor = BrandLime,
                     onClick = { expandedCard = if (expandedCard == "one-day") null else "one-day" },
@@ -234,7 +234,7 @@ fun BorrowScreen(
             Column {
                 ActionPillCard(
                     title = remoteBorrowConfig.personal.displayName.ifBlank { "Personal Cash Loan" },
-                    subtitle = "${if (remoteBorrowConfig.personal.comingSoon) "Coming soon" else "LIVE"} • ${remoteBorrowConfig.personal.aprPercent}% APR • ₹${availablePersonal.toInt()} eligible",
+                    subtitle = if (remoteBorrowConfig.personal.comingSoon) "Coming soon • Tap to preview terms" else "LIVE • ${remoteBorrowConfig.personal.aprPercent}% APR • ₹${availablePersonal.toInt()} eligible",
                     icon = Icons.Rounded.AccountBalanceWallet,
                     backgroundColor = BrandWhite,
                     borderColor = if (palette.isDark) null else BorderLight,
@@ -265,7 +265,7 @@ fun BorrowScreen(
             Column {
                 ActionPillCard(
                     title = remoteBorrowConfig.emergency.displayName.ifBlank { "Emergency Line" },
-                    subtitle = "${if (remoteBorrowConfig.emergency.comingSoon) "Coming soon" else "LIVE"} • Up to ₹${user.emergencyLimit.toInt()}",
+                    subtitle = if (remoteBorrowConfig.emergency.comingSoon) "Coming soon • Tap to preview terms" else "LIVE • Up to ₹${user.emergencyLimit.toInt()}",
                     icon = Icons.Rounded.MedicalServices,
                     backgroundColor = EmergencyRed,
                     onClick = { expandedCard = if (expandedCard == "emergency") null else "emergency" },

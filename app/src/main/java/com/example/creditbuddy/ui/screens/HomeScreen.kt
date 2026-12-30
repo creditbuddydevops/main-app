@@ -59,14 +59,14 @@ import com.example.creditbuddy.data.LoanEntity
 import com.example.creditbuddy.data.RemoteAdSlot
 import com.example.creditbuddy.data.RemoteAppConfig
 import com.example.creditbuddy.data.RemoteBanner
+import com.example.creditbuddy.data.RemoteBorrowConfig
 import com.example.creditbuddy.data.RemoteFestival
 import com.example.creditbuddy.data.TransactionEntity
 import com.example.creditbuddy.data.UserEntity
 import com.example.creditbuddy.data.parseHexColor
+import com.example.creditbuddy.security.SecurityManager
 import com.example.creditbuddy.theme.*
 import androidx.compose.ui.platform.LocalContext
-import android.content.Intent
-import android.net.Uri
 import com.example.creditbuddy.ui.components.*
 import java.util.Locale
 
@@ -79,6 +79,7 @@ fun HomeScreen(
     isDarkTheme: Boolean = user.isDarkTheme,
     bottomNavPadding: Dp = 96.dp,
     remoteAppConfig: RemoteAppConfig = RemoteAppConfig(),
+    remoteBorrowConfig: RemoteBorrowConfig = RemoteBorrowConfig(),
     activeFestival: RemoteFestival? = null,
     homeBanner: RemoteBanner? = null,
     remoteAds: List<RemoteAdSlot> = emptyList(),
@@ -102,7 +103,15 @@ fun HomeScreen(
     // Interactive UI states
     var balanceVisible by remember { mutableStateOf(true) }
     var cardFlipped by remember { mutableStateOf(false) }
-    var showSimulator by remember { mutableStateOf(false) }
+
+    val anyCreditLive = remoteAppConfig.enableBorrow && (
+        (remoteBorrowConfig.oneDay.enabled && !remoteBorrowConfig.oneDay.comingSoon) ||
+            (remoteBorrowConfig.personal.enabled && !remoteBorrowConfig.personal.comingSoon) ||
+            (remoteBorrowConfig.emergency.enabled && !remoteBorrowConfig.emergency.comingSoon)
+        )
+    val oneDaySoon = !remoteAppConfig.enableBorrow || remoteBorrowConfig.oneDay.comingSoon
+    val personalSoon = !remoteAppConfig.enableBorrow || remoteBorrowConfig.personal.comingSoon
+    val emergencySoon = !remoteAppConfig.enableBorrow || remoteBorrowConfig.emergency.comingSoon
 
     val personalAvailable = (user.creditLimit - user.activeBalance).coerceAtLeast(0.0)
     val totalLimit = user.creditLimit + user.oneDayLimit + user.emergencyLimit
@@ -185,7 +194,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "CIBIL ${user.cibilScore}",
+                            text = if (anyCreditLive) "CIBIL ${user.cibilScore}" else "Early access",
                             color = palette.limeTextOnSurface,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -198,7 +207,7 @@ fun HomeScreen(
                                 .background(palette.textSecondary)
                         )
                         Text(
-                            text = "${user.coins.toInt()} coins",
+                            text = "${user.streakDays}d streak",
                             color = palette.textSecondary,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Medium,
@@ -343,10 +352,8 @@ fun HomeScreen(
                             "borrow" -> onNavigateToBorrow("")
                             "profile" -> onNavigateToProfile()
                             else -> {
-                                if (link.startsWith("http://") || link.startsWith("https://")) {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-                                    }
+                                if (link.startsWith("https://")) {
+                                    SecurityManager.openSafeHttpsUrl(context, link)
                                 }
                             }
                         }
@@ -373,7 +380,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // 2. Interactive Flippable Acid Lime Hero Card (tap to see full credit limit breakdown!)
+        // 2. Interactive Flippable Acid Lime Hero Card (tap to see member pass / limits!)
         StaggeredEntrance(index = 0) {
             FlippableHeroCard(
                 flipped = cardFlipped,
@@ -384,80 +391,117 @@ fun HomeScreen(
                 utilizationPct = utilizationPct,
                 activeLoanCount = activeLoans.size,
                 isDarkSurface = palette.isDark,
+                anyCreditLive = anyCreditLive,
                 walletValidThru = remoteAppConfig.walletValidThru.ifBlank { "12/29" },
-                walletTag = activeFestival?.walletTag ?: "",
+                walletTag = activeFestival?.walletTag ?: if (!anyCreditLive) "MEMBER" else "",
                 onToggleFlip = { cardFlipped = !cardFlipped }
             )
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(18.dp))
 
-        // 3. Available Balance Hero + Rotated Stamp Badge
+        // 3. Smart Wallet Status: Member Early-Access Pass (pre-launch) OR Live Available Credit
         StaggeredEntrance(index = 1) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                if (anyCreditLive) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "AVAILABLE CREDIT",
+                                color = palette.textSecondary,
+                                fontFamily = BodyFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                letterSpacing = 0.8.sp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            AnimatedContent(
+                                targetState = balanceVisible,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180))) togetherWith
+                                        (fadeOut(tween(120)) + scaleOut(targetScale = 0.8f, animationSpec = tween(120)))
+                                },
+                                label = "EyeToggleIcon"
+                            ) { visible ->
+                                Icon(
+                                    imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (visible) "Hide balance" else "Show balance",
+                                    tint = if (visible) palette.textSecondary else palette.purpleTextOnSurface,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { balanceVisible = !balanceVisible }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        RollingBalanceText(
+                            wholeText = wholePart.toString(),
+                            decimalText = decimalPart,
+                            visible = balanceVisible,
+                            primaryColor = palette.textPrimary,
+                            secondaryColor = palette.textSecondary,
+                            modifier = Modifier.clickable { balanceVisible = !balanceVisible }
+                        )
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
                         Text(
-                            text = "AVAILABLE CREDIT",
+                            text = "of ₹${totalLimit.toInt()} across 3 lines • Tap card",
+                            color = palette.textSecondary,
+                            fontFamily = BodyFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { cardFlipped = !cardFlipped }
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { cardFlipped = !cardFlipped }
+                    ) {
+                        Text(
+                            text = "WALLET STATUS",
                             color = palette.textSecondary,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp,
                             letterSpacing = 0.8.sp
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        AnimatedContent(
-                            targetState = balanceVisible,
-                            transitionSpec = {
-                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = tween(180))) togetherWith
-                                    (fadeOut(tween(120)) + scaleOut(targetScale = 0.8f, animationSpec = tween(120)))
-                            },
-                            label = "EyeToggleIcon"
-                        ) { visible ->
-                            Icon(
-                                imageVector = if (visible) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                contentDescription = if (visible) "Hide balance" else "Show balance",
-                                tint = if (visible) palette.textSecondary else palette.purpleTextOnSurface,
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clickable { balanceVisible = !balanceVisible }
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Opening soon",
+                            color = palette.textPrimary,
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 30.sp,
+                            letterSpacing = (-0.8).sp
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Tap card for pass details • Learn is live",
+                            color = palette.textSecondary,
+                            fontFamily = BodyFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    RollingBalanceText(
-                        wholeText = wholePart.toString(),
-                        decimalText = decimalPart,
-                        visible = balanceVisible,
-                        primaryColor = palette.textPrimary,
-                        secondaryColor = palette.textSecondary,
-                        modifier = Modifier.clickable { balanceVisible = !balanceVisible }
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = "of ₹${totalLimit.toInt()} across 3 lines • Tap card",
-                        color = palette.textSecondary,
-                        fontFamily = BodyFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { cardFlipped = !cardFlipped }
-                    )
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
                 StickerTag(
-                    text = "SMALL\nSTEPS\nBIG CREDIT",
+                    text = if (anyCreditLive) "SMALL\nSTEPS\nBIG CREDIT" else "LEARN\nNOW,\nUNLOCK\nSOON",
                     backgroundColor = if (palette.isDark) SurfaceDarkAlt else BrandCarbon,
                     textColor = BrandWhite,
                     rotation = -5f,
@@ -470,6 +514,50 @@ fun HomeScreen(
                         color = if (palette.isDark) BorderDark else Color.Transparent,
                         shape = RoundedCornerShape(10.dp)
                     )
+                )
+            }
+        }
+
+        // 4. Visible Sponsor / Ad Placement (above the fold, directly beneath wallet card!)
+        if (remoteAppConfig.enableAds) {
+            val homeNativeAds = remoteAds.filter { it.placement == "home_native" && it.title.isNotBlank() }
+            if (remoteAppConfig.homeSponsorEnabled && remoteAppConfig.homeSponsorTitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(16.dp))
+                NativeAdCard(
+                    sponsorLabel = "SPONSORED",
+                    title = remoteAppConfig.homeSponsorTitle,
+                    subtitle = remoteAppConfig.homeSponsorSubtitle,
+                    ctaLabel = remoteAppConfig.homeSponsorCta.ifBlank { "View" },
+                    onAdClick = {
+                        val url = remoteAppConfig.homeSponsorUrl.trim()
+                        if (url.startsWith("https://")) {
+                            SecurityManager.openSafeHttpsUrl(context, url)
+                        }
+                    }
+                )
+            } else if (homeNativeAds.isNotEmpty()) {
+                val topAd = homeNativeAds.first()
+                Spacer(modifier = Modifier.height(16.dp))
+                NativeAdCard(
+                    sponsorLabel = if (topAd.sponsor.isNotBlank()) "SPONSORED · ${topAd.sponsor.uppercase()}" else "SPONSORED",
+                    title = topAd.title,
+                    subtitle = topAd.description,
+                    ctaLabel = topAd.ctaText.ifBlank { "View" },
+                    onAdClick = {
+                        val url = topAd.targetUrl.trim()
+                        if (url.startsWith("https://")) {
+                            SecurityManager.openSafeHttpsUrl(context, url)
+                        }
+                    }
+                )
+            } else {
+                Spacer(modifier = Modifier.height(16.dp))
+                NativeAdCard(
+                    sponsorLabel = "SPONSORED",
+                    title = "Featured partner offers",
+                    subtitle = "Verified student deals & partner spotlights appear here",
+                    ctaLabel = "Learn",
+                    onAdClick = onNavigateToLearn
                 )
             }
         }
@@ -605,9 +693,9 @@ fun HomeScreen(
                 ) {
                     CompactCreditTile(
                         title = "One Day Cash",
-                        amount = "₹${user.oneDayLimit.toInt()}",
-                        subtitle = if (isOneDayUnlocked) "0% APR • midnight" else "Need $coinsNeeded coins",
-                        badge = if (isOneDayUnlocked) "0% APR" else "Locked",
+                        amount = if (oneDaySoon) "Soon" else "₹${user.oneDayLimit.toInt()}",
+                        subtitle = if (oneDaySoon) "24h cash bridge preview" else if (isOneDayUnlocked) "0% APR • midnight" else "Need $coinsNeeded coins",
+                        badge = if (oneDaySoon) "Preview" else if (isOneDayUnlocked) "0% APR" else "Locked",
                         icon = Icons.Rounded.Bolt,
                         cardColor = BrandLime,
                         contentColor = BrandCarbon,
@@ -616,17 +704,17 @@ fun HomeScreen(
                         badgeText = BrandLime,
                         ctaBg = BrandCarbon,
                         ctaText = BrandWhite,
-                        buttonText = if (isOneDayUnlocked) "Get cash" else "Earn coins",
+                        buttonText = if (oneDaySoon) "Preview" else if (isOneDayUnlocked) "Get cash" else "Earn coins",
                         onClick = {
-                            if (isOneDayUnlocked) onNavigateToBorrow("one-day") else onNavigateToEarn()
+                            if (oneDaySoon || isOneDayUnlocked) onNavigateToBorrow("one-day") else onNavigateToEarn()
                         }
                     )
 
                     CompactCreditTile(
                         title = "Personal Cash",
-                        amount = "₹${personalAvailable.toInt()}",
-                        subtitle = "20 or 30 days tenure",
-                        badge = "Popular",
+                        amount = if (personalSoon) "Soon" else "₹${personalAvailable.toInt()}",
+                        subtitle = if (personalSoon) "Monthly line preview" else "20 or 30 days tenure",
+                        badge = if (personalSoon) "Preview" else "Popular",
                         icon = Icons.Rounded.AccountBalanceWallet,
                         cardColor = BrandPurple,
                         contentColor = BrandCarbon,
@@ -635,7 +723,7 @@ fun HomeScreen(
                         badgeText = BrandWhite,
                         ctaBg = BrandCarbon,
                         ctaText = BrandWhite,
-                        buttonText = "Apply now",
+                        buttonText = if (personalSoon) "Preview" else "Apply now",
                         onClick = { onNavigateToBorrow("personal") }
                     )
                 }
@@ -647,16 +735,18 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     TallMedicalLineCard(
-                        amount = "₹${user.emergencyLimit.toInt()}",
+                        amount = if (emergencySoon) "Soon" else "₹${user.emergencyLimit.toInt()}",
+                        subtitle = if (emergencySoon) "Priority care preview" else "Hospital & college bills",
                         onClick = { onNavigateToBorrow("emergency") },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1.75f)
                     )
 
-                    DailySpinMiniCard(
+                    LearnLiveMiniCard(
                         isDark = palette.isDark,
-                        onClick = onNavigateToEarn,
+                        streakDays = user.streakDays,
+                        onClick = onNavigateToLearn,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -667,12 +757,12 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        // 7. Electric Purple "EARN MORE" Promo Banner (signature reference card + live streak/coin cue)
+        // 7. Electric Purple "LEARN NOW" Promo Banner (the active interactive feature!)
         StaggeredEntrance(index = 4) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pressScale(onClick = onNavigateToEarn)
+                    .pressScale(onClick = onNavigateToLearn)
                     .clip(RoundedCornerShape(26.dp))
                     .background(BrandPurple)
                     .padding(horizontal = 22.dp, vertical = 20.dp),
@@ -685,7 +775,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         StatusPill(
-                            text = "${user.coins.toInt()} coins",
+                            text = "LIVE NOW",
                             backgroundColor = BrandCarbon,
                             textColor = BrandLime
                         )
@@ -697,7 +787,7 @@ fun HomeScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "EARN MORE",
+                        text = "LEARN MONEY",
                         color = BrandCarbon,
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.ExtraBold,
@@ -707,7 +797,7 @@ fun HomeScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Spin, flip & finish quizzes to waive fees.",
+                        text = "Short credit lessons & quick quizzes ready today.",
                         color = BrandCarbon.copy(alpha = 0.8f),
                         fontFamily = BodyFontFamily,
                         fontWeight = FontWeight.Medium,
@@ -726,83 +816,35 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        // 8. Recent Activity (shown only when real transactions exist)
+        if (recentTransactions.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(24.dp))
 
-        // 8. Recent Activity Peek (real user ledger — connects Home straight to the Donut Activity screen!)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Recent activity",
-                color = palette.textPrimary,
-                fontFamily = DisplayFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 19.sp,
-                letterSpacing = (-0.3).sp
-            )
-            Text(
-                text = "See all",
-                color = palette.purpleTextOnSurface,
-                fontFamily = BodyFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                modifier = Modifier.clickable { onNavigateToActivity() }
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (recentTransactions.isEmpty()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScale(onClick = onNavigateToActivity)
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(cardBg)
-                    .border(1.dp, palette.border, RoundedCornerShape(22.dp))
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(if (palette.isDark) SurfaceDarkAlt else CanvasLight),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DonutLarge,
-                        contentDescription = null,
-                        tint = palette.purpleTextOnSurface,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "View your credit mix",
-                        color = palette.textPrimary,
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        text = "No disbursals yet — tap to inspect limits & export CSV",
-                        color = palette.textSecondary,
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(20.dp)
+                Text(
+                    text = "Recent activity",
+                    color = palette.textPrimary,
+                    fontFamily = DisplayFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 19.sp,
+                    letterSpacing = (-0.3).sp
+                )
+                Text(
+                    text = "See all",
+                    color = palette.purpleTextOnSurface,
+                    fontFamily = BodyFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clickable { onNavigateToActivity() }
                 )
             }
-        } else {
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -875,180 +917,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-
-        // 9. Partner Offer Card + Live Activity Ticker
-        NativeAdCard(onAdClick = { onNavigateToBorrow("personal") })
-        Spacer(modifier = Modifier.height(12.dp))
-        SocialProofTicker()
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // 10. Clean Collapsible Simulator Controls (keeps testing power out of the main hero flow!)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pressScale { showSimulator = !showSimulator }
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (palette.isDark) SurfaceDark else Color(0xFFEBEBE7))
-                .border(1.dp, palette.border, RoundedCornerShape(999.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = palette.textSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = "Simulator controls",
-                    color = palette.textSecondary,
-                    fontFamily = BodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
-                )
-            }
-            Icon(
-                imageVector = if (showSimulator) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = palette.textSecondary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        if (remoteAppConfig.enableAds && remoteAppConfig.homeSponsorEnabled && remoteAppConfig.homeSponsorTitle.isNotBlank()) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
-                    .border(1.dp, palette.border, RoundedCornerShape(20.dp))
-                    .clickable(enabled = remoteAppConfig.homeSponsorUrl.isNotBlank()) {
-                        val url = remoteAppConfig.homeSponsorUrl.trim()
-                        if (url.startsWith("http://") || url.startsWith("https://")) {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        }
-                    }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "SPONSORED",
-                        color = palette.textSecondary,
-                        fontFamily = BodyFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.sp,
-                        letterSpacing = 0.6.sp
-                    )
-                    Text(
-                        text = remoteAppConfig.homeSponsorTitle,
-                        color = palette.textPrimary,
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    if (remoteAppConfig.homeSponsorSubtitle.isNotBlank()) {
-                        Text(
-                            text = remoteAppConfig.homeSponsorSubtitle,
-                            color = palette.textSecondary,
-                            fontFamily = BodyFontFamily,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-                StatusPill(
-                    text = remoteAppConfig.homeSponsorCta.ifBlank { "View" },
-                    backgroundColor = BrandLime,
-                    textColor = BrandCarbon
-                )
-            }
-        }
-
-        val homeNativeAds = if (remoteAppConfig.enableAds) {
-            remoteAds.filter { it.placement == "home_native" && it.title.isNotBlank() }
-        } else {
-            emptyList()
-        }
-        homeNativeAds.forEach { ad ->
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (palette.isDark) SurfaceDark else BrandWhite)
-                    .border(1.dp, palette.border, RoundedCornerShape(20.dp))
-                    .clickable(enabled = ad.targetUrl.isNotBlank()) {
-                        val url = ad.targetUrl.trim()
-                        if (url.startsWith("http://") || url.startsWith("https://")) {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            }
-                        }
-                    }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (ad.sponsor.isNotBlank()) "SPONSORED · ${ad.sponsor.uppercase()}" else "SPONSORED",
-                        color = palette.textSecondary,
-                        fontFamily = BodyFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.sp,
-                        letterSpacing = 0.6.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = ad.title,
-                        color = palette.textPrimary,
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    if (ad.description.isNotBlank()) {
-                        Text(
-                            text = ad.description,
-                            color = palette.textSecondary,
-                            fontFamily = BodyFontFamily,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-                StatusPill(
-                    text = ad.ctaText.ifBlank { "View" },
-                    backgroundColor = BrandLime,
-                    textColor = BrandCarbon
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = showSimulator,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut()
-        ) {
-            Column(modifier = Modifier.padding(top = 10.dp)) {
-                TimeMachineBar(
-                    formattedTime = formattedTime,
-                    onAdvanceTime = onAdvanceTime,
-                    onResetDb = onResetDb
-                )
-            }
-        }
     }
 }
 
@@ -1066,6 +934,7 @@ private fun FlippableHeroCard(
     utilizationPct: Int,
     activeLoanCount: Int,
     isDarkSurface: Boolean,
+    anyCreditLive: Boolean = false,
     walletValidThru: String = "12/29",
     walletTag: String = "",
     onToggleFlip: () -> Unit
@@ -1137,22 +1006,42 @@ private fun FlippableHeroCard(
                             .padding(horizontal = 20.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            SnapshotMetric("Available", "₹${availableCredit.toInt()}", BrandLime)
-                            SnapshotMetric("Used", "₹${user.activeBalance.toInt()}", BrandPurple)
-                            SnapshotMetric("Active", "$activeLoanCount", BrandWhite)
-                        }
+                        if (anyCreditLive) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                SnapshotMetric("Available", "₹${availableCredit.toInt()}", BrandLime)
+                                SnapshotMetric("Used", "₹${user.activeBalance.toInt()}", BrandPurple)
+                                SnapshotMetric("Active", "$activeLoanCount", BrandWhite)
+                            }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            SnapshotMetric("One Day", "₹${user.oneDayLimit.toInt()}", BrandWhite)
-                            SnapshotMetric("Personal", "₹${personalAvailable.toInt()}", BrandWhite)
-                            SnapshotMetric("Medical", "₹${user.emergencyLimit.toInt()}", EmergencyRed)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                SnapshotMetric("One Day", "₹${user.oneDayLimit.toInt()}", BrandWhite)
+                                SnapshotMetric("Personal", "₹${personalAvailable.toInt()}", BrandWhite)
+                                SnapshotMetric("Medical", "₹${user.emergencyLimit.toInt()}", EmergencyRed)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                SnapshotMetric("Pass", "Early", BrandLime)
+                                SnapshotMetric("Streak", "${user.streakDays}d", BrandPurple)
+                                SnapshotMetric("Learn", "Live", BrandWhite)
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                SnapshotMetric("One Day", "Soon", BrandWhite)
+                                SnapshotMetric("Personal", "Soon", BrandWhite)
+                                SnapshotMetric("Medical", "Soon", EmergencyRed)
+                            }
                         }
                     }
 
@@ -1448,6 +1337,7 @@ private fun CompactCreditTile(
 @Composable
 private fun TallMedicalLineCard(
     amount: String,
+    subtitle: String = "Hospital & college bills",
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1519,7 +1409,7 @@ private fun TallMedicalLineCard(
                     maxLines = 1
                 )
                 Text(
-                    text = "Hospital & college bills",
+                    text = subtitle,
                     color = BrandCarbon.copy(alpha = 0.78f),
                     fontFamily = BodyFontFamily,
                     fontWeight = FontWeight.Medium,
@@ -1548,12 +1438,13 @@ private fun TallMedicalLineCard(
 }
 
 /**
- * Cool rectangular Daily Spin mini-card beneath the red Medical card
- * featuring a crisp flat 6-slice wheel graphic and PLAY pill badge.
+ * Clean rectangular Learn Live mini-card beneath the red Medical card
+ * highlighting the active interactive learning hub.
  */
 @Composable
-private fun DailySpinMiniCard(
+private fun LearnLiveMiniCard(
     isDark: Boolean,
+    streakDays: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1579,7 +1470,7 @@ private fun DailySpinMiniCard(
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(
-                    text = "PLAY",
+                    text = "LIVE",
                     color = BrandCarbon,
                     fontFamily = DisplayFontFamily,
                     fontWeight = FontWeight.ExtraBold,
@@ -1589,7 +1480,7 @@ private fun DailySpinMiniCard(
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = "Daily Spin",
+                text = "Learn (${streakDays}d)",
                 color = BrandWhite,
                 fontFamily = DisplayFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -1599,48 +1490,19 @@ private fun DailySpinMiniCard(
             )
         }
 
-        // Crisp flat 6-slice mini prize wheel (zero gradients/glows)
         Box(
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(BrandPurple),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val colors = listOf(ChartLime, ChartPurple, EmergencyRed, ChartOrange, ChartBlue, ChartPink)
-                val sweep = 360f / colors.size
-                colors.forEachIndexed { i, col ->
-                    drawArc(
-                        color = col,
-                        startAngle = i * sweep,
-                        sweepAngle = sweep,
-                        useCenter = true
-                    )
-                }
-                drawCircle(
-                    color = BrandCarbon,
-                    style = Stroke(width = 1.8.dp.toPx())
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(11.dp)
-                    .clip(CircleShape)
-                    .background(BrandCarbon)
-                    .border(1.5.dp, BrandWhite, CircleShape)
+            Icon(
+                imageVector = Icons.Rounded.MenuBook,
+                contentDescription = "Open Learn",
+                tint = BrandCarbon,
+                modifier = Modifier.size(18.dp)
             )
-            Canvas(
-                modifier = Modifier
-                    .size(8.dp)
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-3).dp)
-            ) {
-                val tri = Path().apply {
-                    moveTo(size.width / 2f, size.height)
-                    lineTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    close()
-                }
-                drawPath(tri, color = BrandWhite)
-            }
         }
     }
 }

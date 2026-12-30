@@ -273,10 +273,8 @@ fun LearnScreen(
                                 .background(bannerBg)
                                 .clickable(enabled = learnBanner.ctaLink.isNotBlank()) {
                                     val link = learnBanner.ctaLink.trim()
-                                    if (link.startsWith("http://") || link.startsWith("https://")) {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
-                                        }
+                                    if (link.startsWith("https://")) {
+                                        com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
                                     }
                                 }
                                 .padding(14.dp)

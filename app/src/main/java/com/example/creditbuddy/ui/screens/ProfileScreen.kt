@@ -180,7 +180,7 @@ fun ProfileScreen(
                 }
 
                 StickerTag(
-                    text = "KYC VERIFIED",
+                    text = if (isReviewerAccount) "REVIEWER" else "MEMBER PASS",
                     backgroundColor = BrandPurple,
                     textColor = BrandCarbon,
                     rotation = -6f,
@@ -697,20 +697,6 @@ fun ProfileScreen(
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Developer Telemetry Diagnostics
-        Text(
-            text = "Telemetry observability",
-            color = palette.textPrimary,
-            fontFamily = DisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-
-        TelemetryDiagnosticsCard(isDark = palette.isDark)
 
         Spacer(modifier = Modifier.height(24.dp))
 
