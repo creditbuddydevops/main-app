@@ -120,46 +120,17 @@ fun EarnScreen(
 
         if (earnBanner != null && earnBanner.title.isNotBlank()) {
             Spacer(modifier = Modifier.height(14.dp))
-            val bBg = when (earnBanner.tone) {
-                "lime" -> BrandLime
-                "red" -> EmergencyRed
-                "carbon" -> BrandCarbon
-                "white" -> BrandWhite
-                else -> BrandPurple
-            }
-            val bInk = if (earnBanner.tone == "red" || earnBanner.tone == "carbon") BrandWhite else BrandCarbon
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(bBg)
-                    .clickable(enabled = earnBanner.ctaLink.isNotBlank()) {
-                        val link = earnBanner.ctaLink.trim()
-                        if (link.startsWith("https://")) {
-                            SecurityManager.openSafeHttpsUrl(context, link)
-                        } else {
-                            onRemoteAction(link)
-                        }
-                    }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(earnBanner.title, color = bInk, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    if (earnBanner.body.isNotBlank()) {
-                        Text(earnBanner.body, color = bInk.copy(alpha = 0.8f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+            RemoteBannerCard(
+                banner = earnBanner,
+                onDismiss = onDismissBanner,
+                onAction = { link ->
+                    if (link.startsWith("https://")) {
+                        SecurityManager.openSafeHttpsUrl(context, link)
+                    } else {
+                        onRemoteAction(link)
                     }
                 }
-                if (earnBanner.dismissible) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = bInk,
-                        modifier = Modifier.size(18.dp).clickable { onDismissBanner(earnBanner.id) }
-                    )
-                }
-            }
+            )
         }
 
         Spacer(modifier = Modifier.height(18.dp))

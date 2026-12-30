@@ -62,11 +62,14 @@ data class RemoteBanner(
     val id: String = "",
     val title: String = "",
     val body: String = "",
+    val displayType: String = "banner",
     val placement: String = "home_top",
+    val popupFrequency: String = "once_per_day",
     val tone: String = "lavender",
     val badgeText: String = "",
     val imageUrl: String = "",
     val ctaText: String = "",
+    val secondaryCtaText: String = "Close",
     val ctaLink: String = "",
     val targetVersion: String = "",
     val dismissible: Boolean = true,
@@ -74,7 +77,9 @@ data class RemoteBanner(
     val priority: Int = 0,
     val startAt: String = "",
     val endAt: String = ""
-)
+) {
+    fun isPopup(): Boolean = displayType.equals("popup", ignoreCase = true) || placement == "popup_launch"
+}
 
 data class RemoteAdSlot(
     val id: String = "",
@@ -327,15 +332,21 @@ class RemoteConfigManager {
                     val endAt = (d.getString("endAt") ?: "").take(10)
                     if (startAt.isNotBlank() && today < startAt) return@mapNotNull null
                     if (endAt.isNotBlank() && today > endAt) return@mapNotNull null
+                    val rawPlacement = d.getString("placement") ?: "home_top"
+                    val rawType = d.getString("displayType")
+                        ?: if (rawPlacement == "popup_launch") "popup" else "banner"
                     RemoteBanner(
                         id = d.id,
                         title = d.getString("title") ?: "",
                         body = d.getString("body") ?: "",
-                        placement = d.getString("placement") ?: "home_top",
+                        displayType = rawType,
+                        placement = rawPlacement,
+                        popupFrequency = d.getString("popupFrequency") ?: "once_per_day",
                         tone = d.getString("tone") ?: "lavender",
                         badgeText = d.getString("badgeText") ?: "",
                         imageUrl = d.getString("imageUrl") ?: "",
                         ctaText = d.getString("ctaText") ?: "",
+                        secondaryCtaText = d.getString("secondaryCtaText") ?: "Close",
                         ctaLink = d.getString("ctaLink") ?: "",
                         targetVersion = d.getString("targetVersion") ?: "",
                         dismissible = d.getBoolean("dismissible") ?: true,

@@ -195,26 +195,17 @@ fun ProfileScreen(
         Spacer(modifier = Modifier.height(22.dp))
 
         if (profileBanner != null && profileBanner.title.isNotBlank()) {
-            val bBg = when (profileBanner.tone) {
-                "lime" -> BrandLime
-                "red" -> EmergencyRed
-                "carbon" -> BrandCarbon
-                "white" -> BrandWhite
-                else -> BrandPurple
-            }
-            val bInk = if (profileBanner.tone == "red" || profileBanner.tone == "carbon") BrandWhite else BrandCarbon
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(bBg)
-                    .padding(14.dp)
-            ) {
-                Text(profileBanner.title, color = bInk, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                if (profileBanner.body.isNotBlank()) {
-                    Text(profileBanner.body, color = bInk.copy(alpha = 0.8f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+            RemoteBannerCard(
+                banner = profileBanner,
+                onDismiss = onDismissBanner,
+                onAction = { link ->
+                    if (link.startsWith("https://")) {
+                        SecurityManager.openSafeHttpsUrl(context, link)
+                    } else {
+                        onRemoteAction(link)
+                    }
                 }
-            }
+            )
             Spacer(modifier = Modifier.height(14.dp))
         }
 

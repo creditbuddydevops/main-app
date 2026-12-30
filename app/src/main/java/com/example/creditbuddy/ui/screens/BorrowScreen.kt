@@ -52,6 +52,7 @@ fun BorrowScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAppPalette.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scrollState = rememberScrollState()
     var notifyMeEnabled by remember { mutableStateOf(false) }
     var expandedCard by remember { mutableStateOf<String?>(null) }
@@ -134,29 +135,17 @@ fun BorrowScreen(
 
         if (borrowBanner != null && borrowBanner.title.isNotBlank()) {
             Spacer(modifier = Modifier.height(14.dp))
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (borrowBanner.tone == "lime") BrandLime else if (borrowBanner.tone == "red") EmergencyRed else BrandPurple)
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = borrowBanner.title,
-                    color = if (borrowBanner.tone == "red") BrandWhite else BrandCarbon,
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                if (borrowBanner.body.isNotBlank()) {
-                    Text(
-                        text = borrowBanner.body,
-                        color = if (borrowBanner.tone == "red") BrandWhite.copy(alpha = 0.85f) else BrandCarbon.copy(alpha = 0.8f),
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp
-                    )
+            RemoteBannerCard(
+                banner = borrowBanner,
+                onDismiss = onDismissBanner,
+                onAction = { link ->
+                    if (link.startsWith("https://")) {
+                        com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
+                    } else {
+                        onRemoteAction(link)
+                    }
                 }
-            }
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))

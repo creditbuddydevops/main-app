@@ -210,30 +210,17 @@ fun LearnScreen(
         }
 
         if (learnBanner != null && learnBanner.title.isNotBlank()) {
-            val bBg = when (learnBanner.tone) {
-                "lime" -> BrandLime
-                "red" -> EmergencyRed
-                "carbon" -> BrandCarbon
-                "white" -> BrandWhite
-                else -> BrandPurple
-            }
-            val bInk = if (learnBanner.tone == "red" || learnBanner.tone == "carbon") BrandWhite else BrandCarbon
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(bBg)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(learnBanner.title, color = bInk, fontFamily = DisplayFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    if (learnBanner.body.isNotBlank()) {
-                        Text(learnBanner.body, color = bInk.copy(alpha = 0.8f), fontFamily = BodyFontFamily, fontSize = 12.sp)
+            RemoteBannerCard(
+                banner = learnBanner,
+                onDismiss = onDismissBanner,
+                onAction = { link ->
+                    if (link.startsWith("https://")) {
+                        com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
+                    } else {
+                        onRemoteAction(link)
                     }
                 }
-            }
+            )
             Spacer(modifier = Modifier.height(14.dp))
         }
 
@@ -256,47 +243,6 @@ fun LearnScreen(
                         fontSize = 36.sp,
                         lineHeight = 38.sp
                     )
-
-                    if (learnBanner != null && learnBanner.title.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        val bannerBg = when (learnBanner.tone) {
-                            "lime" -> BrandLime
-                            "red" -> EmergencyRed
-                            "carbon" -> BrandCarbon
-                            "white" -> BrandWhite
-                            else -> BrandPurple
-                        }
-                        val bannerInk = if (learnBanner.tone == "red" || learnBanner.tone == "carbon") BrandWhite else BrandCarbon
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(bannerBg)
-                                .clickable(enabled = learnBanner.ctaLink.isNotBlank()) {
-                                    val link = learnBanner.ctaLink.trim()
-                                    if (link.startsWith("https://")) {
-                                        com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
-                                    }
-                                }
-                                .padding(14.dp)
-                        ) {
-                            Text(
-                                text = learnBanner.title,
-                                color = bannerInk,
-                                fontFamily = DisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            )
-                            if (learnBanner.body.isNotBlank()) {
-                                Text(
-                                    text = learnBanner.body,
-                                    color = bannerInk.copy(alpha = 0.8f),
-                                    fontFamily = BodyFontFamily,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                    }
 
                     Spacer(modifier = Modifier.height(18.dp))
 

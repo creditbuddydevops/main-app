@@ -330,52 +330,22 @@ fun HomeScreen(
         }
 
         if (homeBanner != null && homeBanner.title.isNotBlank()) {
-            Spacer(modifier = Modifier.height(10.dp))
-            val bannerBg = when (homeBanner.tone) {
-                "lime" -> BrandLime
-                "red" -> EmergencyRed
-                "carbon" -> BrandCarbon
-                "white" -> BrandWhite
-                else -> BrandPurple
-            }
-            val bannerInk = if (homeBanner.tone == "red" || homeBanner.tone == "carbon") BrandWhite else BrandCarbon
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(bannerBg)
-                    .clickable {
-                        val link = homeBanner.ctaLink.trim()
-                        when (link.lowercase()) {
-                            "earn" -> onNavigateToEarn()
-                            "learn" -> onNavigateToLearn()
-                            "borrow" -> onNavigateToBorrow("")
-                            "profile" -> onNavigateToProfile()
-                            else -> {
-                                if (link.startsWith("https://")) {
-                                    SecurityManager.openSafeHttpsUrl(context, link)
-                                }
-                            }
+            Spacer(modifier = Modifier.height(12.dp))
+            RemoteBannerCard(
+                banner = homeBanner,
+                onDismiss = onDismissBanner,
+                onAction = { link ->
+                    when (link.lowercase()) {
+                        "earn" -> onNavigateToEarn()
+                        "learn" -> onNavigateToLearn()
+                        "borrow" -> onNavigateToBorrow("")
+                        "profile" -> onNavigateToProfile()
+                        else -> if (link.startsWith("https://")) {
+                            SecurityManager.openSafeHttpsUrl(context, link)
                         }
                     }
-                    .padding(14.dp)
-            ) {
-                Text(
-                    text = homeBanner.title,
-                    color = bannerInk,
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
-                )
-                if (homeBanner.body.isNotBlank()) {
-                    Text(
-                        text = homeBanner.body,
-                        color = bannerInk.copy(alpha = 0.8f),
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp
-                    )
                 }
-            }
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))

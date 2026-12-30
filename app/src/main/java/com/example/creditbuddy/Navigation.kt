@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.creditbuddy.theme.*
+import com.example.creditbuddy.ui.components.LaunchPopupDialog
 import com.example.creditbuddy.ui.components.SmoothDecelEasing
 import com.example.creditbuddy.ui.components.ToastHost
 import com.example.creditbuddy.ui.components.UserDetailsFormSheet
@@ -114,24 +115,57 @@ fun MainNavigation(
     val userComplaints by viewModel.userComplaints.collectAsState()
     var dismissedPopupIds by remember { mutableStateOf(setOf<String>()) }
     var dismissedBannerIds by remember { mutableStateOf(setOf<String>()) }
+    val appPrefs = remember(context) {
+        context.getSharedPreferences("creditbuddy_prefs", android.content.Context.MODE_PRIVATE)
+    }
+    val todayKey = remember {
+        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    }
+    val appVersionName = remember(context) {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull().orEmpty()
+    }
 
-    val homeBanner = remember(remoteBanners, dismissedBannerIds) {
-        remoteBanners.firstOrNull { it.placement == "home_top" && it.id !in dismissedBannerIds }
+    fun matchesVersion(b: com.example.creditbuddy.data.RemoteBanner): Boolean {
+        val tv = b.targetVersion.trim()
+        return tv.isBlank() || tv == appVersionName
     }
-    val borrowBanner = remember(remoteBanners, dismissedBannerIds) {
-        remoteBanners.firstOrNull { it.placement == "borrow_top" && it.id !in dismissedBannerIds }
+
+    fun isPopupEligible(b: com.example.creditbuddy.data.RemoteBanner): Boolean {
+        if (!b.isPopup() || !matchesVersion(b) || b.id in dismissedPopupIds) return false
+        return when (b.popupFrequency.lowercase()) {
+            "every_open" -> true
+            "once_ever" -> !appPrefs.getBoolean("popup_seen_ever_${b.id}", false)
+            else -> appPrefs.getString("popup_seen_day_${b.id}", null) != todayKey
+        }
     }
-    val earnBanner = remember(remoteBanners, dismissedBannerIds) {
-        remoteBanners.firstOrNull { it.placement == "earn_top" && it.id !in dismissedBannerIds }
+
+    fun markPopupDismissed(b: com.example.creditbuddy.data.RemoteBanner) {
+        dismissedPopupIds = dismissedPopupIds + b.id
+        when (b.popupFrequency.lowercase()) {
+            "once_ever" -> appPrefs.edit().putBoolean("popup_seen_ever_${b.id}", true).apply()
+            "once_per_day" -> appPrefs.edit().putString("popup_seen_day_${b.id}", todayKey).apply()
+            else -> { /* every_open: memory-only per launch session */ }
+        }
     }
-    val learnBanner = remember(remoteBanners, dismissedBannerIds) {
-        remoteBanners.firstOrNull { it.placement == "learn_top" && it.id !in dismissedBannerIds }
+
+    val homeBanner = remember(remoteBanners, dismissedBannerIds, appVersionName) {
+        remoteBanners.firstOrNull { !it.isPopup() && it.placement == "home_top" && matchesVersion(it) && it.id !in dismissedBannerIds }
     }
-    val profileBanner = remember(remoteBanners, dismissedBannerIds) {
-        remoteBanners.firstOrNull { it.placement == "profile_top" && it.id !in dismissedBannerIds }
+    val borrowBanner = remember(remoteBanners, dismissedBannerIds, appVersionName) {
+        remoteBanners.firstOrNull { !it.isPopup() && it.placement == "borrow_top" && matchesVersion(it) && it.id !in dismissedBannerIds }
     }
-    val launchPopup = remember(remoteBanners, dismissedPopupIds) {
-        remoteBanners.firstOrNull { it.placement == "popup_launch" && it.id !in dismissedPopupIds }
+    val earnBanner = remember(remoteBanners, dismissedBannerIds, appVersionName) {
+        remoteBanners.firstOrNull { !it.isPopup() && it.placement == "earn_top" && matchesVersion(it) && it.id !in dismissedBannerIds }
+    }
+    val learnBanner = remember(remoteBanners, dismissedBannerIds, appVersionName) {
+        remoteBanners.firstOrNull { !it.isPopup() && it.placement == "learn_top" && matchesVersion(it) && it.id !in dismissedBannerIds }
+    }
+    val profileBanner = remember(remoteBanners, dismissedBannerIds, appVersionName) {
+        remoteBanners.firstOrNull { !it.isPopup() && it.placement == "profile_top" && matchesVersion(it) && it.id !in dismissedBannerIds }
+    }
+    val launchPopup = remember(remoteBanners, dismissedPopupIds, appVersionName) {
+        remoteBanners.firstOrNull { isPopupEligible(it) }
     }
 
     val formattedTime = viewModel.getFormattedSimulatedDate()
@@ -500,67 +534,28 @@ fun MainNavigation(
                     }
                 }
 
-                // 7. Remote Popup Announcement Dialog
+                // 7. Remote App-Open Launch Popup Dialog
                 if (launchPopup != null && !remoteAppConfig.maintenanceMode) {
-                    AlertDialog(
-                        onDismissRequest = {
-                            if (launchPopup.dismissible) {
-                                dismissedPopupIds = dismissedPopupIds + launchPopup.id
-                            }
-                        },
-                        containerColor = if (isDarkTheme) SurfaceDark else BrandWhite,
-                        title = {
-                            Text(
-                                text = launchPopup.title,
-                                color = palette.textPrimary,
-                                fontFamily = DisplayFontFamily,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                val safePopupImg = launchPopup.imageUrl.trim()
-                                if (safePopupImg.startsWith("https://")) {
-                                    coil.compose.AsyncImage(
-                                        model = safePopupImg,
-                                        contentDescription = launchPopup.title,
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(150.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                    )
-                                }
-                                Text(
-                                    text = launchPopup.body,
-                                    color = palette.textSecondary,
-                                    fontFamily = BodyFontFamily
-                                )
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                val link = launchPopup.ctaLink.trim()
-                                dismissedPopupIds = dismissedPopupIds + launchPopup.id
-                                when (link.lowercase()) {
-                                    "home" -> navigateToTab(0)
-                                    "borrow" -> navigateToTab(1)
-                                    "earn" -> navigateToTab(2)
-                                    "learn" -> navigateToTab(3)
-                                    "profile" -> navigateToTab(4)
-                                    else -> {
-                                        if (link.startsWith("https://")) {
-                                            com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
-                                        }
+                    LaunchPopupDialog(
+                        popup = launchPopup,
+                        onPrimaryAction = {
+                            val link = launchPopup.ctaLink.trim()
+                            markPopupDismissed(launchPopup)
+                            when (link.lowercase()) {
+                                "home" -> navigateToTab(0)
+                                "borrow" -> navigateToTab(1)
+                                "earn" -> navigateToTab(2)
+                                "learn" -> navigateToTab(3)
+                                "profile" -> navigateToTab(4)
+                                else -> {
+                                    if (link.startsWith("https://")) {
+                                        com.example.creditbuddy.security.SecurityManager.openSafeHttpsUrl(context, link)
                                     }
                                 }
-                            }) {
-                                Text(
-                                    text = launchPopup.ctaText.ifBlank { "Got it" },
-                                    color = if (isDarkTheme) BrandLime else BrandCarbon,
-                                    fontWeight = FontWeight.Bold
-                                )
                             }
+                        },
+                        onDismiss = {
+                            markPopupDismissed(launchPopup)
                         }
                     )
                 }
