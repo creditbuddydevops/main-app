@@ -142,7 +142,7 @@ fun LearnScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = bottomNavPadding + 16.dp)
+            .padding(top = 12.dp, bottom = bottomNavPadding + 28.dp)
     ) {
         // Top Action Bar
         Row(
@@ -283,7 +283,7 @@ fun LearnScreen(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "$streakDays days strong",
+                                        text = "$streakDays ${if (streakDays == 1) "day" else "days"} strong",
                                         color = BrandCarbon,
                                         fontFamily = DisplayFontFamily,
                                         fontWeight = FontWeight.ExtraBold,

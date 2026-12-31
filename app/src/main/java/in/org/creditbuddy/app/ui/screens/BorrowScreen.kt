@@ -45,7 +45,8 @@ fun BorrowScreen(
     onRemoteAction: (String) -> Unit = {},
     onToggleTheme: () -> Unit = {},
     onNavigateToActivity: () -> Unit = {},
-    onJoinWaitlist: (String) -> Unit = {},
+    hasJoinedWaitlist: Boolean = false,
+    onJoinWaitlist: (String, (Boolean) -> Unit) -> Unit = { _, done -> done(false) },
     onDisburseOneDay: (Double) -> Unit,
     onDisbursePersonal: (amount: Double, tenureDays: Int, purpose: String, nbfcPartner: String) -> Unit,
     onDisburseEmergency: (category: String, amount: Double) -> Unit,
@@ -54,7 +55,9 @@ fun BorrowScreen(
     val palette = LocalAppPalette.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val scrollState = rememberScrollState()
-    var notifyMeEnabled by remember { mutableStateOf(false) }
+    var isJoiningWaitlist by remember { mutableStateOf(false) }
+    var joinedLocally by remember(hasJoinedWaitlist) { mutableStateOf(hasJoinedWaitlist) }
+    val waitlistLocked = hasJoinedWaitlist || joinedLocally
     var expandedCard by remember { mutableStateOf<String?>(null) }
 
     // Only auto-expand when explicitly navigated from a specific card on Home
@@ -74,7 +77,7 @@ fun BorrowScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = bottomNavPadding + 16.dp)
+            .padding(top = 12.dp, bottom = bottomNavPadding + 28.dp)
     ) {
         // Clean Top Action Bar
         Row(
@@ -253,7 +256,9 @@ fun BorrowScreen(
         StaggeredEntrance(index = 2) {
             Column {
                 ActionPillCard(
-                    title = remoteBorrowConfig.emergency.displayName.ifBlank { "Emergency Line" },
+                    title = remoteBorrowConfig.emergency.displayName
+                        .replace("Emergency Medical", "Emergency Line")
+                        .ifBlank { "Emergency Line" },
                     subtitle = if (remoteBorrowConfig.emergency.comingSoon) "Coming soon • Tap to preview terms" else "LIVE • Up to ₹${user.emergencyLimit.toInt()}",
                     icon = Icons.Rounded.MedicalServices,
                     backgroundColor = EmergencyRed,
@@ -318,49 +323,56 @@ fun BorrowScreen(
 
         Spacer(modifier = Modifier.height(28.dp))
 
-        // Priority Waitlist Pill CTA (writes live to Firestore waitlist collection)
+        // One-way Priority Waitlist Pill CTA (writes live to Firestore waitlist collection; locked permanently once joined)
         if (remoteBorrowConfig.globalWaitlistEnabled) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp)
-                    .pressScale {
-                        if (!notifyMeEnabled) {
-                            notifyMeEnabled = true
-                            onJoinWaitlist(expandedCard ?: "all")
+                    .pressScale(enabled = !waitlistLocked && !isJoiningWaitlist) {
+                        isJoiningWaitlist = true
+                        onJoinWaitlist(expandedCard ?: "all") { ok ->
+                            isJoiningWaitlist = false
+                            if (ok) {
+                                joinedLocally = true
+                            }
                         }
                     }
-                .clip(RoundedCornerShape(999.dp))
-                .background(
-                    if (notifyMeEnabled) (if (palette.isDark) SurfaceDarkAlt else BrandCarbon)
-                    else BrandLime
-                )
-                .border(
-                    width = if (notifyMeEnabled) 1.dp else 0.dp,
-                    color = if (notifyMeEnabled) BrandLime else Color.Transparent,
-                    shape = RoundedCornerShape(999.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        if (waitlistLocked) (if (palette.isDark) SurfaceDarkAlt else BrandCarbon)
+                        else BrandLime
+                    )
+                    .border(
+                        width = if (waitlistLocked) 1.dp else 0.dp,
+                        color = if (waitlistLocked) BrandLime else Color.Transparent,
+                        shape = RoundedCornerShape(999.dp)
+                    ),
+                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = if (notifyMeEnabled) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
-                    contentDescription = null,
-                    tint = if (notifyMeEnabled) BrandLime else BrandCarbon,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = if (notifyMeEnabled) "You're on the priority waitlist" else "Notify me when lending launches",
-                    color = if (notifyMeEnabled) BrandLime else BrandCarbon,
-                    fontFamily = DisplayFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (waitlistLocked) Icons.Rounded.CheckCircle else Icons.Rounded.NotificationsActive,
+                        contentDescription = null,
+                        tint = if (waitlistLocked) BrandLime else BrandCarbon,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = when {
+                            waitlistLocked -> "Joined priority waitlist"
+                            isJoiningWaitlist -> "Joining waitlist..."
+                            else -> "Notify me when lending launches"
+                        },
+                        color = if (waitlistLocked) BrandLime else BrandCarbon,
+                        fontFamily = DisplayFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
             }
-        }
         }
 
         Spacer(modifier = Modifier.height(20.dp))

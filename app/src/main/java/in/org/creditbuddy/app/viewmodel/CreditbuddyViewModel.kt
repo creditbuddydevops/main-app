@@ -35,6 +35,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
     val featureFlags: StateFlow<Map<String, Any?>> = remoteConfig.featureFlags
     val remoteUserAdminState: StateFlow<RemoteUserAdminState> = remoteConfig.userAdminState
     val userComplaints: StateFlow<List<UserComplaint>> = remoteConfig.complaints
+    val hasJoinedWaitlist: StateFlow<Boolean> = remoteConfig.hasJoinedWaitlist
 
     val currentUserId = MutableStateFlow<String>(AuthManager.getCurrentUser()?.uid ?: "")
     val hasLoadedCloudProfile = MutableStateFlow<Boolean>(false)
@@ -53,6 +54,9 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun isWaitlistJoinedLocally(uid: String): Boolean =
+        uid.isNotBlank() && themePrefs.getBoolean("waitlist_joined_$uid", false)
+
     private fun startCloudSync(uid: String) {
         hasLoadedCloudProfile.value = false
         firestoreRepo.listenToCloudSync(viewModelScope) { loadedUser ->
@@ -61,6 +65,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             }
             hasLoadedCloudProfile.value = true
         }
+        remoteConfig.listenToUserWaitlist(uid)
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -868,6 +873,9 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             phone = user.phone,
             productType = productType
         ) { ok, msg ->
+            if (ok) {
+                themePrefs.edit().putBoolean("waitlist_joined_$fbUid", true).apply()
+            }
             viewModelScope.launch {
                 _uiEvent.emit(UiEvent.ShowToast(msg, ok))
                 onComplete(ok)
@@ -891,17 +899,17 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             val uid = current.id.ifBlank { AuthManager.getCurrentUser()?.uid ?: "user_default" }
             val resetUser = UserEntity(
                 id = uid,
-                name = current.name.ifBlank { "User" },
+                name = current.name.ifBlank { "Member" },
                 phone = current.phone,
                 email = current.email,
-                creditLimit = 1000.0,
+                creditLimit = 0.0,
                 activeBalance = 0.0,
-                coins = 600.0,
-                oneDayLimit = 500.0,
-                emergencyLimit = 3000.0,
-                kycJson = current.kycJson.ifBlank { "{\"aadhaar\":\"XXXX-XXXX-1234\",\"isVerified\":true}" },
-                cibilScore = 765,
-                streakDays = 1
+                coins = 0.0,
+                oneDayLimit = 0.0,
+                emergencyLimit = 0.0,
+                kycJson = "",
+                cibilScore = 0,
+                streakDays = 0
             )
             userDao.insertOrUpdateUser(resetUser)
             _timeOffsetMs.value = 0L

@@ -142,8 +142,9 @@ fun EarnScreen(
             }
             if (earnBannerAds.isNotEmpty()) {
                 earnBannerAds.take(2).forEach { ad ->
+                    val sponsorText = ad.sponsor.trim()
                     NativeAdCard(
-                        sponsorLabel = if (ad.sponsor.isNotBlank()) "SPONSORED · ${ad.sponsor.uppercase()}" else "SPONSORED",
+                        sponsorLabel = if (sponsorText.isNotBlank()) "SPONSORED · ${sponsorText.uppercase()}" else "SPONSORED",
                         title = ad.title,
                         subtitle = ad.description.ifBlank { "Partner offer spotlight" },
                         ctaLabel = ad.ctaText.ifBlank { "Open" },
@@ -156,15 +157,6 @@ fun EarnScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                 }
-            } else {
-                NativeAdCard(
-                    sponsorLabel = "SPONSORED",
-                    title = "Partner rewards coming soon",
-                    subtitle = "Featured brand offers and sponsored tasks will show right here",
-                    ctaLabel = "Soon",
-                    onAdClick = {}
-                )
-                Spacer(modifier = Modifier.height(10.dp))
             }
             Spacer(modifier = Modifier.height(8.dp))
         }

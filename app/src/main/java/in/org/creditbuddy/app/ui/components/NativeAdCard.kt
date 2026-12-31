@@ -28,16 +28,17 @@ fun NativeAdCard(
     modifier: Modifier = Modifier,
     sponsorLabel: String = "SPONSORED",
     title: String = "Partner offers opening soon",
-    subtitle: String = "Manage live sponsor cards & links directly from Creditbuddy Control",
-    ctaLabel: String = "Explore",
+    subtitle: String = "",
+    ctaLabel: String = "View",
     mediaUrl: String = ""
 ) {
     val palette = LocalAppPalette.current
     val safeImage = mediaUrl.trim().takeIf {
         it.startsWith("https://") && !it.endsWith(".mp4", true) && !it.endsWith(".webm", true)
     }
+    val cleanBadge = sponsorLabel.trim().trimEnd('·', '-', '•').trim().ifBlank { "SPONSORED" }
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .pressScale(onClick = onAdClick)
@@ -45,99 +46,104 @@ fun NativeAdCard(
             .background(if (palette.isDark) SurfaceDark else BrandWhite)
             .border(1.dp, palette.border, RoundedCornerShape(22.dp))
             .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (safeImage != null) {
-            AsyncImage(
-                model = safeImage,
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(BrandPurple)
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(BrandPurple),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Campaign,
-                    contentDescription = sponsorLabel,
-                    tint = BrandCarbon,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
+        // Top row: icon/thumbnail + clean sponsor pill on left | CTA pill button on right
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
             ) {
+                if (safeImage != null) {
+                    AsyncImage(
+                        model = safeImage,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(BrandPurple)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(BrandPurple),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Campaign,
+                            contentDescription = cleanBadge,
+                            tint = BrandCarbon,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
                 StatusPill(
-                    text = sponsorLabel,
+                    text = cleanBadge,
                     backgroundColor = BrandLime,
                     textColor = BrandCarbon
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (palette.isDark) SurfaceDarkAlt else BrandCarbon)
+                    .padding(horizontal = 13.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = ctaLabel.ifBlank { "View" },
+                        color = BrandLime,
+                        fontFamily = BodyFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = ctaLabel,
+                        tint = BrandLime,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
+        }
+
+        // Full-width readable title & description (never crushed beside CTA)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = title,
                 color = palette.textPrimary,
                 fontFamily = DisplayFontFamily,
-                fontSize = 14.sp,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     color = palette.textSecondary,
                     fontFamily = BodyFontFamily,
-                    fontSize = 11.sp,
-                    maxLines = 2,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(if (palette.isDark) SurfaceDarkAlt else BrandCarbon)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = ctaLabel,
-                    color = BrandLime,
-                    fontFamily = BodyFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    maxLines = 1
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = ctaLabel,
-                    tint = BrandLime,
-                    modifier = Modifier.size(13.dp)
                 )
             }
         }

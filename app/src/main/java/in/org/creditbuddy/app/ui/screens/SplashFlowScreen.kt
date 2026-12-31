@@ -455,7 +455,7 @@ private fun SlideHeroCard() {
                         ) {
                             CardChipGraphic(modifier = Modifier.size(width = 40.dp, height = 28.dp))
                             StatusPill(
-                                text = "CIBIL 765",
+                                text = "EARLY ACCESS",
                                 backgroundColor = BrandCarbon,
                                 textColor = BrandLime
                             )

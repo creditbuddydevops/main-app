@@ -147,7 +147,7 @@ fun HomeScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = bottomNavPadding + 16.dp)
+            .padding(top = 12.dp, bottom = bottomNavPadding + 28.dp)
     ) {
         // 1. Clean Top Header: Avatar + Greeting + Streak/Activity + Theme
         Row(
@@ -193,29 +193,13 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val hasRealCibil = anyCreditLive && user.cibilScore in 300..900
                         Text(
-                            text = if (hasRealCibil) "CIBIL ${user.cibilScore}" else "Early access",
+                            text = "Early access",
                             color = palette.limeTextOnSurface,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         )
-                        if (user.streakDays > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .size(3.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.textSecondary)
-                            )
-                            Text(
-                                text = "${user.streakDays}d streak",
-                                color = palette.textSecondary,
-                                fontFamily = BodyFontFamily,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 11.sp
-                            )
-                        }
                     }
                 }
             }
@@ -512,8 +496,9 @@ fun HomeScreen(
             } else if (homeNativeAds.isNotEmpty()) {
                 val topAd = homeNativeAds.first()
                 Spacer(modifier = Modifier.height(16.dp))
+                val sponsorText = topAd.sponsor.trim()
                 NativeAdCard(
-                    sponsorLabel = if (topAd.sponsor.isNotBlank()) "SPONSORED · ${topAd.sponsor.uppercase()}" else "SPONSORED",
+                    sponsorLabel = if (sponsorText.isNotBlank()) "SPONSORED · ${sponsorText.uppercase()}" else "SPONSORED",
                     title = topAd.title,
                     subtitle = topAd.description,
                     ctaLabel = topAd.ctaText.ifBlank { "View" },
@@ -724,69 +709,6 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-
-        // 7. Electric Purple "LEARN NOW" Promo Banner (the active interactive feature!)
-        StaggeredEntrance(index = 4) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScale(onClick = onNavigateToLearn)
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(BrandPurple)
-                    .padding(horizontal = 22.dp, vertical = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StatusPill(
-                            text = "LIVE NOW",
-                            backgroundColor = BrandCarbon,
-                            textColor = BrandLime
-                        )
-                        if (user.streakDays > 0) {
-                            StatusPill(
-                                text = "${user.streakDays}d streak",
-                                backgroundColor = BrandWhite,
-                                textColor = BrandCarbon
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "LEARN MONEY",
-                        color = BrandCarbon,
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 26.sp,
-                        lineHeight = 27.sp,
-                        letterSpacing = (-0.8).sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Short credit lessons & quick quizzes ready today.",
-                        color = BrandCarbon.copy(alpha = 0.8f),
-                        fontFamily = BodyFontFamily,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                CrownBadgeGraphic(
-                    crownColor = BrandLime,
-                    inkColor = BrandCarbon,
-                    modifier = Modifier.size(78.dp)
-                )
-            }
-        }
-
         // 8. Recent Activity (shown only when real transactions exist)
         if (recentTransactions.isNotEmpty()) {
             Spacer(modifier = Modifier.height(24.dp))
@@ -939,11 +861,6 @@ private fun FlippableHeroCard(
                 walletTag = walletTag
             )
         } else {
-            val shortRef = remember(user.id, user.phone) {
-                val src = user.phone.filter { it.isDigit() }.ifBlank { user.id.ifBlank { "CB00" } }
-                val tail = if (src.length >= 4) src.takeLast(4) else "%04d".format((src.hashCode() and 0x7FFFFFFF) % 10000)
-                "CB-$tail"
-            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -986,15 +903,6 @@ private fun FlippableHeroCard(
                                 SnapshotMetric("Used", "₹${user.activeBalance.toInt()}", BrandPurple)
                                 SnapshotMetric("Active", "$activeLoanCount", BrandWhite)
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                SnapshotMetric("One Day", "₹${user.oneDayLimit.toInt()}", BrandWhite)
-                                SnapshotMetric("Personal", "₹${personalAvailable.toInt()}", BrandWhite)
-                                SnapshotMetric("Medical", "₹${user.emergencyLimit.toInt()}", EmergencyRed)
-                            }
                         } else {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1004,19 +912,10 @@ private fun FlippableHeroCard(
                                 SnapshotMetric("Status", "Member", BrandPurple)
                                 SnapshotMetric("Learn", "Live", BrandWhite)
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                SnapshotMetric("One Day", "Soon", BrandWhite)
-                                SnapshotMetric("Personal", "Soon", BrandWhite)
-                                SnapshotMetric("Medical", "Soon", EmergencyRed)
-                            }
                         }
                     }
 
-                    // Bottom signature / wallet reference strip
+                    // Bottom strip (no fake member ID or valid-thru date)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1024,21 +923,14 @@ private fun FlippableHeroCard(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(SurfaceDarkAlt)
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "ID  $shortRef  •  VALID $walletValidThru",
-                                color = BrandWhite,
-                                fontFamily = BodyFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp,
-                                letterSpacing = 0.6.sp
-                            )
-                        }
+                        Text(
+                            text = if (anyCreditLive) "CREDITBUDDY" else "EARLY ACCESS",
+                            color = TextMutedDark,
+                            fontFamily = BodyFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            letterSpacing = 0.8.sp
+                        )
                         Text(
                             text = "Tap to flip",
                             color = BrandLime,

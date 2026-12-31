@@ -114,6 +114,8 @@ fun MainNavigation(
     val remoteBorrowConfig by viewModel.remoteBorrowConfig.collectAsState()
     val remoteUserAdminState by viewModel.remoteUserAdminState.collectAsState()
     val userComplaints by viewModel.userComplaints.collectAsState()
+    val hasJoinedWaitlistRemote by viewModel.hasJoinedWaitlist.collectAsState()
+    val hasJoinedWaitlist = hasJoinedWaitlistRemote || viewModel.isWaitlistJoinedLocally(user.id)
     var dismissedPopupIds by remember { mutableStateOf(setOf<String>()) }
     var dismissedBannerIds by remember { mutableStateOf(setOf<String>()) }
     val appPrefs = remember(context) {
@@ -369,7 +371,8 @@ fun MainNavigation(
                                 onRemoteAction = handleRemoteAction,
                                 onToggleTheme = { viewModel.toggleTheme() },
                                 onNavigateToActivity = { showTransactionsOverlay = true },
-                                onJoinWaitlist = { prod -> viewModel.joinWaitlist(prod) },
+                                hasJoinedWaitlist = hasJoinedWaitlist,
+                                onJoinWaitlist = { prod, done -> viewModel.joinWaitlist(prod, done) },
                                 onDisburseOneDay = { amount ->
                                     viewModel.applyOneDayLoan(amount)
                                     navigateToTab(0)

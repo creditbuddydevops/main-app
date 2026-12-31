@@ -372,10 +372,9 @@ fun ActionPillCard(
 }
 
 /**
- * Flagship stacked wallet debit card: a tilted Electric Purple backing card
- * peeks behind the Acid Lime front card, which features bespoke flat geometric
- * Canvas linework, a matte-black lime-trace EMV chip, intersecting network mark,
- * contactless wave, personalized Wallet ID, cardholder name, valid thru & CIBIL chip.
+ * Clean stacked member pass card: tilted Electric Purple backing card behind
+ * the Acid Lime front card with flat geometric linework, matte-black EMV chip,
+ * real cardholder name, and early-access status (no dummy IDs, dates, or CIBIL).
  */
 @Composable
 fun HeroCreditCard(
@@ -387,21 +386,14 @@ fun HeroCreditCard(
     onCardClick: () -> Unit,
     userId: String = "",
     userPhone: String = "",
-    walletValidThru: String = "12/29",
+    walletValidThru: String = "",
     walletTag: String = "",
     walletAccentColor: Color = BrandLime,
     modifier: Modifier = Modifier
 ) {
     val utilizationPct = if (creditLimit > 0) ((activeBalance / creditLimit) * 100).toInt().coerceIn(0, 100) else 0
-    val walletIdGroups = remember(userId, userPhone) {
-        val seed = (userPhone.filter { it.isDigit() }.ifBlank { userId.ifBlank { "creditbuddy" } })
-        val digits = seed.filter { it.isDigit() }
-        val last4 = if (digits.length >= 4) digits.takeLast(4) else "%04d".format((seed.hashCode() and 0x7FFFFFFF) % 10000)
-        val first2 = "%02d".format(((seed.hashCode() ushr 4) and 0x7FFFFFFF) % 90 + 10)
-        Triple("CB$first2", "••••  ••••", last4)
-    }
     val displayName = remember(userName) {
-        userName.trim().ifBlank { "Creditbuddy Member" }
+        userName.trim().takeIf { it.isNotBlank() && it != "Member" } ?: "Creditbuddy Member"
     }
 
     Box(
@@ -567,30 +559,30 @@ fun HeroCreditCard(
                     }
                 }
 
-                // Middle: Embossed-feel Wallet Member ID number
+                // Middle: Honest member pass label (no fake card/wallet IDs)
                 Column {
                     Text(
-                        text = "MEMBER WALLET ID",
-                        color = BrandCarbon.copy(alpha = 0.56f),
+                        text = if (walletTag.isNotBlank()) walletTag.uppercase() else "EARLY ACCESS PASS",
+                        color = BrandCarbon.copy(alpha = 0.62f),
                         fontFamily = BodyFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 8.5.sp,
-                        letterSpacing = 1.1.sp
+                        fontSize = 10.sp,
+                        letterSpacing = 1.2.sp
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${walletIdGroups.first}   ${walletIdGroups.second}   ${walletIdGroups.third}",
+                        text = if (creditLimit > 0) "₹${(creditLimit - activeBalance).coerceAtLeast(0.0).toInt()} available" else "Creditbuddy Member",
                         color = BrandCarbon,
                         fontFamily = DisplayFontFamily,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 21.sp,
-                        letterSpacing = 1.6.sp,
+                        fontSize = 22.sp,
+                        letterSpacing = (-0.5).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Bottom row: Cardholder name | Valid Thru | CIBIL badge
+                // Bottom row: Cardholder name | status pill (no dummy valid-thru or dummy CIBIL)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -598,7 +590,7 @@ fun HeroCreditCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "CARDHOLDER",
+                            text = "MEMBER",
                             color = BrandCarbon.copy(alpha = 0.56f),
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -611,66 +603,29 @@ fun HeroCreditCard(
                             color = BrandCarbon,
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
+                            fontSize = 14.sp,
                             letterSpacing = 0.5.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
 
-                    Column(horizontalAlignment = Alignment.Start) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(BrandCarbon)
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
                         Text(
-                            text = "VALID THRU",
-                            color = BrandCarbon.copy(alpha = 0.56f),
-                            fontFamily = BodyFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 8.sp,
-                            letterSpacing = 0.7.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = walletValidThru.ifBlank { "12/29" },
-                            color = BrandCarbon,
+                            text = if (utilizationPct > 0) "$utilizationPct% USED" else "EARLY ACCESS",
+                            color = BrandLime,
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
-                            letterSpacing = 0.6.sp
+                            fontSize = 9.sp,
+                            letterSpacing = 0.5.sp
                         )
-                    }
-
-                    Spacer(modifier = Modifier.width(14.dp))
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        val hasRealCibil = cibilScore in 300..900
-                        Text(
-                            text = when {
-                                utilizationPct > 0 -> "$utilizationPct% USED"
-                                hasRealCibil -> "CIBIL"
-                                else -> "STATUS"
-                            },
-                            color = BrandCarbon.copy(alpha = 0.82f),
-                            fontFamily = BodyFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 8.sp,
-                            letterSpacing = 0.6.sp
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(7.dp))
-                                .background(BrandCarbon)
-                                .padding(horizontal = 9.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (hasRealCibil) "$cibilScore" else "EARLY ACCESS",
-                                color = BrandLime,
-                                fontFamily = DisplayFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = if (hasRealCibil) 12.sp else 9.sp
-                            )
-                        }
                     }
                 }
             }

@@ -207,6 +207,7 @@ class RemoteConfigManager {
     private val registrations = mutableListOf<ListenerRegistration>()
     private var complaintsReg: ListenerRegistration? = null
     private var userAdminReg: ListenerRegistration? = null
+    private var waitlistReg: ListenerRegistration? = null
     private var started = false
     private var cachedFestivals: List<RemoteFestival> = emptyList()
 
@@ -239,6 +240,9 @@ class RemoteConfigManager {
 
     private val _complaints = MutableStateFlow<List<UserComplaint>>(emptyList())
     val complaints: StateFlow<List<UserComplaint>> = _complaints.asStateFlow()
+
+    private val _hasJoinedWaitlist = MutableStateFlow(false)
+    val hasJoinedWaitlist: StateFlow<Boolean> = _hasJoinedWaitlist.asStateFlow()
 
     private fun resolveActiveFestival(list: List<RemoteFestival>, preferredId: String) {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
@@ -602,6 +606,22 @@ class RemoteConfigManager {
             }
     }
 
+    fun listenToUserWaitlist(userId: String) {
+        waitlistReg?.remove()
+        val firestore = db ?: return
+        if (userId.isBlank() || PlayReviewAccount.isReviewerUid(userId)) {
+            _hasJoinedWaitlist.value = false
+            return
+        }
+        waitlistReg = firestore.collection("waitlist")
+            .whereEqualTo("userId", userId)
+            .addSnapshotListener { snap, _ ->
+                if (snap != null && !snap.isEmpty) {
+                    _hasJoinedWaitlist.value = true
+                }
+            }
+    }
+
     fun joinWaitlist(
         userId: String,
         email: String,
@@ -621,18 +641,48 @@ class RemoteConfigManager {
             onResult(false, "Please sign in first")
             return
         }
-        val docId = "${userId}_${productType}"
+        if (_hasJoinedWaitlist.value) {
+            onResult(true, "You're already on the priority waitlist!")
+            return
+        }
+        val safeProd = productType.trim().ifBlank { "all" }.take(40)
+        val docId = "${userId}_${safeProd}"
         val payload = hashMapOf(
             "userId" to userId,
-            "email" to email.take(160),
-            "phone" to phone.take(20),
-            "productType" to productType,
+            "email" to email.trim().take(160),
+            "phone" to phone.trim().take(20),
+            "productType" to safeProd,
             "status" to "waiting",
             "createdAt" to SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).format(Date())
         )
         firestore.collection("waitlist").document(docId).set(payload)
-            .addOnSuccessListener { onResult(true, "Added to priority waitlist!") }
-            .addOnFailureListener { e -> onResult(false, e.message ?: "Could not join waitlist") }
+            .addOnSuccessListener {
+                _hasJoinedWaitlist.value = true
+                onResult(true, "Added to priority waitlist!")
+            }
+            .addOnFailureListener { e ->
+                val code = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+                if (code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    // Verify whether this user is already on the waitlist (Firestore denies .set() overwrite as update!)
+                    firestore.collection("waitlist")
+                        .whereEqualTo("userId", userId)
+                        .limit(1)
+                        .get()
+                        .addOnSuccessListener { existing ->
+                            if (!existing.isEmpty) {
+                                _hasJoinedWaitlist.value = true
+                                onResult(true, "You're already on the priority waitlist!")
+                            } else {
+                                onResult(false, "Please sign out and sign in again to join the waitlist.")
+                            }
+                        }
+                        .addOnFailureListener {
+                            onResult(false, "Please sign out and sign in again to join the waitlist.")
+                        }
+                } else {
+                    onResult(false, "Could not join waitlist. Please try again.")
+                }
+            }
     }
 
     fun clear() {
@@ -642,6 +692,8 @@ class RemoteConfigManager {
         complaintsReg = null
         userAdminReg?.remove()
         userAdminReg = null
+        waitlistReg?.remove()
+        waitlistReg = null
         started = false
     }
 }

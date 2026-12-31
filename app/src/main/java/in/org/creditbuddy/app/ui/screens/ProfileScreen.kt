@@ -89,7 +89,7 @@ fun ProfileScreen(
             .statusBarsPadding()
             .verticalScroll(scrollState)
             .padding(horizontal = 20.dp)
-            .padding(top = 12.dp, bottom = bottomNavPadding + 16.dp)
+            .padding(top = 12.dp, bottom = bottomNavPadding + 32.dp)
     ) {
         // Top Action Bar
         Row(
@@ -170,26 +170,6 @@ fun ProfileScreen(
                         fontWeight = FontWeight.Medium,
                         fontSize = 13.sp
                     )
-
-                    if (user.cibilScore in 300..900 || user.coins > 0) {
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (user.cibilScore in 300..900) {
-                                StatusPill(
-                                    text = "CIBIL ${user.cibilScore}",
-                                    backgroundColor = BrandCarbon,
-                                    textColor = BrandLime
-                                )
-                            }
-                            if (user.coins > 0) {
-                                StatusPill(
-                                    text = "${user.coins.toInt()} Coins",
-                                    backgroundColor = BrandWhite,
-                                    textColor = BrandCarbon
-                                )
-                            }
-                        }
-                    }
                 }
 
                 StickerTag(
