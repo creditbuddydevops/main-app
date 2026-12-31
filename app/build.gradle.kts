@@ -25,10 +25,10 @@ plugins {
 }
 
 android {
-    namespace = "com.example.creditbuddy"
+    namespace = "in.org.creditbuddy.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.example.creditbuddy"
+        applicationId = "in.org.creditbuddy.app"
         minSdk = 24
         targetSdk = 35
         versionCode = 8
@@ -56,13 +56,25 @@ android {
 
     buildTypes {
         release {
-            // H-01 fix: use untracked keystore.properties or env vars for release signing when provided
-            isMinifyEnabled = false
+            // H-01 / H-09 fix: enable R8 shrinking and fail closed on missing release keystore unless explicitly opted into local debug signing
+            val allowDebugReleaseSigning = (project.findProperty("allowDebugReleaseSigning") as String?)?.toBoolean() == true
+            isMinifyEnabled = true
+            isShrinkResources = true
             isDebuggable = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (allowDebugReleaseSigning) {
+                logger.warn("WARNING: signing release with debug keystore via -PallowDebugReleaseSigning=true. Local testing ONLY — do NOT distribute to users/Play Store.")
+                signingConfig = signingConfigs.getByName("debug")
             } else {
-                logger.warn("WARNING: release keystore not configured (keystore.properties / RELEASE_* env vars). Falling back to debug signing for local verification ONLY — do NOT distribute to users/Play Store.")
+                logger.warn("WARNING: release keystore not configured (keystore.properties / RELEASE_* env vars). Pass -PallowDebugReleaseSigning=true for local test builds only.")
+                // Fail release assembly tasks when keystore is absent (allow IDE sync/debug builds to proceed)
+                gradle.taskGraph.whenReady {
+                    val runningRelease = allTasks.any { it.name.contains("Release", ignoreCase = true) && (it.name.contains("assemble") || it.name.contains("bundle")) }
+                    if (runningRelease && !hasReleaseSigning && !allowDebugReleaseSigning) {
+                        throw GradleException("Release keystore missing. Configure keystore.properties or RELEASE_* env vars (or pass -PallowDebugReleaseSigning=true for local test builds only).")
+                    }
+                }
                 signingConfig = signingConfigs.getByName("debug")
             }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

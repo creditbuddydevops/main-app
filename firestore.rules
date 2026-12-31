@@ -34,20 +34,23 @@ service cloud.firestore {
     }
 
     function validUserCreateBounds(data) {
-      let forbidden = ['role', 'admin', 'isAdmin', 'banned', 'isBanned', 'isFrozen', 'adminNote', 'updatedByAdminAt', 'updatedByAdminUid'];
+      // C-02 fix: clients cannot self-assign role, status, financial limits, balances, coins, cibil, or KYC flags on create
+      let forbidden = [
+        'role', 'admin', 'isAdmin', 'banned', 'isBanned', 'isFrozen',
+        'adminNote', 'updatedByAdminAt', 'updatedByAdminUid',
+        'creditLimit', 'oneDayLimit', 'emergencyLimit', 'activeBalance',
+        'coins', 'cibilScore', 'streakDays',
+        'isKycCompleted', 'isPhoneVerified', 'kycJson', 'dob', 'nameAsPerPan'
+      ];
       return !data.keys().hasAny(forbidden)
-        && data.keys().size() <= 30
-        && (!('creditLimit' in data) || (data.creditLimit is number && data.creditLimit >= 0 && data.creditLimit <= 1000))
-        && (!('activeBalance' in data) || (data.activeBalance is number && data.activeBalance == 0))
-        && (!('coins' in data) || (data.coins is number && data.coins >= 0 && data.coins <= 600))
-        && (!('oneDayLimit' in data) || (data.oneDayLimit is number && data.oneDayLimit >= 0 && data.oneDayLimit <= 500))
-        && (!('emergencyLimit' in data) || (data.emergencyLimit is number && data.emergencyLimit >= 0 && data.emergencyLimit <= 3000))
-        && (!('cibilScore' in data) || (data.cibilScore is number && data.cibilScore >= 300 && data.cibilScore <= 900))
-        && (!('streakDays' in data) || (data.streakDays is number && data.streakDays >= 0 && data.streakDays <= 1))
+        && data.keys().size() <= 15
+        && validOptionalString(data, 'id', 128)
+        && validOptionalString(data, 'uid', 128)
         && validOptionalString(data, 'name', 120)
         && validOptionalString(data, 'email', 160)
         && validOptionalString(data, 'phone', 24)
-        && validOptionalString(data, 'kycJson', 1000);
+        && validOptionalString(data, 'deviceId', 128)
+        && validOptionalString(data, 'deviceModel', 120);
     }
 
     function validUserSelfUpdate() {
@@ -180,25 +183,43 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && !isReviewer()
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.keys().size() <= 35;
+        && request.resource.data.keys().size() <= 25
+        && validOptionalString(request.resource.data, 'name', 80)
+        && validOptionalString(request.resource.data, 'screenName', 80)
+        && validOptionalString(request.resource.data, 'sessionId', 64)
+        && validOptionalString(request.resource.data, 'appVersion', 24)
+        && validOptionalString(request.resource.data, 'country', 8);
       allow read, update, delete: if isAdmin();
     }
     match /sessions/{docId} {
       allow create: if isSignedIn()
         && !isReviewer()
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.keys().size() <= 35;
+        && request.resource.data.keys().size() <= 25
+        && validOptionalString(request.resource.data, 'sessionId', 64)
+        && validOptionalString(request.resource.data, 'appVersion', 24)
+        && validOptionalString(request.resource.data, 'country', 8);
       allow update: if isAdmin() || (
         isSignedIn()
         && !isReviewer()
         && resource.data.userId == request.auth.uid
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.keys().size() <= 35
+        && request.resource.data.keys().size() <= 25
       );
       allow read, delete: if isAdmin();
     }
     match /presence/{presenceId} {
-      allow create, update, delete: if isAdmin() || (isOwner(presenceId) && !isReviewer());
+      // M-08 fix: restrict presence docs strictly to expected heartbeat keys and bounded strings
+      allow create, update: if isAdmin() || (
+        isOwner(presenceId)
+        && !isReviewer()
+        && request.resource.data.keys().hasOnly(['lastSeen', 'sessionId', 'screen', 'appVersion', 'country'])
+        && validOptionalString(request.resource.data, 'sessionId', 64)
+        && validOptionalString(request.resource.data, 'screen', 80)
+        && validOptionalString(request.resource.data, 'appVersion', 24)
+        && validOptionalString(request.resource.data, 'country', 8)
+      );
+      allow delete: if isAdmin() || (isOwner(presenceId) && !isReviewer());
       allow read: if isAdmin();
     }
 
