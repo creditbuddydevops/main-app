@@ -26,6 +26,7 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
         )
         var user: UserEntity? = null
         if (cursor.moveToFirst()) {
+            val dobIdx = cursor.getColumnIndex("dob")
             val deviceIdIdx = cursor.getColumnIndex("deviceId")
             val deviceModelIdx = cursor.getColumnIndex("deviceModel")
             val isDarkThemeIdx = cursor.getColumnIndex("isDarkTheme")
@@ -36,6 +37,7 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
                 name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
                 phone = cursor.getString(cursor.getColumnIndexOrThrow("phone")),
                 email = cursor.getString(cursor.getColumnIndexOrThrow("email")),
+                dob = if (dobIdx != -1) cursor.getString(dobIdx) ?: "" else "",
                 creditLimit = cursor.getDouble(cursor.getColumnIndexOrThrow("creditLimit")),
                 activeBalance = cursor.getDouble(cursor.getColumnIndexOrThrow("activeBalance")),
                 coins = cursor.getDouble(cursor.getColumnIndexOrThrow("coins")),
@@ -62,6 +64,7 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
             put("name", user.name)
             put("phone", user.phone)
             put("email", user.email)
+            put("dob", user.dob)
             put("creditLimit", user.creditLimit)
             put("activeBalance", user.activeBalance)
             put("coins", user.coins)
@@ -114,6 +117,7 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
         val db = dbHelper.readableDatabase
         val cursor = db.query("users", null, "id = ?", arrayOf(userId), null, null, null)
         if (cursor.moveToFirst()) {
+            val dobIdx = cursor.getColumnIndex("dob")
             val deviceIdIdx = cursor.getColumnIndex("deviceId")
             val deviceModelIdx = cursor.getColumnIndex("deviceModel")
             val isDarkThemeIdx = cursor.getColumnIndex("isDarkTheme")
@@ -124,6 +128,7 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
                 name = cursor.getString(cursor.getColumnIndexOrThrow("name")),
                 phone = cursor.getString(cursor.getColumnIndexOrThrow("phone")),
                 email = cursor.getString(cursor.getColumnIndexOrThrow("email")),
+                dob = if (dobIdx != -1) cursor.getString(dobIdx) ?: "" else "",
                 creditLimit = cursor.getDouble(cursor.getColumnIndexOrThrow("creditLimit")),
                 activeBalance = cursor.getDouble(cursor.getColumnIndexOrThrow("activeBalance")),
                 coins = cursor.getDouble(cursor.getColumnIndexOrThrow("coins")),
@@ -137,6 +142,8 @@ class UserDao(private val dbHelper: AppDatabaseHelper) {
                 isDarkTheme = if (isDarkThemeIdx != -1) cursor.getInt(isDarkThemeIdx) == 1 else true,
                 lastLoginTimestamp = if (lastLoginIdx != -1) cursor.getLong(lastLoginIdx) else 0L
             )
+        } else {
+            userFlow.value = null
         }
         cursor.close()
     }

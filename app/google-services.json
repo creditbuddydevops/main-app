@@ -59,6 +59,14 @@
           }
         },
         {
+          "client_id": "749085018510-jm7cc59n7rnrqi5j7erhipuvuslhvbtl.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.org.creditbuddy.app",
+            "certificate_hash": "1e7856015b82b1b02c6257ea220d6d826f87ac4a"
+          }
+        },
+        {
           "client_id": "749085018510-q2nkgoi0fd17k6j9sar3kci88i21kgag.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

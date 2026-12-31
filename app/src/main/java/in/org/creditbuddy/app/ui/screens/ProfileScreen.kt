@@ -32,6 +32,9 @@ import `in`.org.creditbuddy.app.ui.components.*
 @Composable
 fun ProfileScreen(
     user: UserEntity,
+    authPhone: String = "",
+    authEmail: String = "",
+    isGoogleLinked: Boolean = false,
     isDarkTheme: Boolean = user.isDarkTheme,
     bottomNavPadding: Dp = 96.dp,
     complaints: List<UserComplaint> = emptyList(),
@@ -252,6 +255,10 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(14.dp))
         }
 
+        val displayPhone = authPhone.ifBlank { user.phone.filter { it.isDigit() }.takeLast(10) }
+        val displayEmail = authEmail.ifBlank { user.email }
+        val bothLinked = authPhone.length == 10 && (isGoogleLinked || authEmail.contains("@"))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -266,8 +273,8 @@ fun ProfileScreen(
             )
             if (!isReviewerAccount) {
                 StatusPill(
-                    text = if (user.phone.isNotBlank() && user.email.isNotBlank()) "Linked" else "Action needed",
-                    backgroundColor = if (user.phone.isNotBlank() && user.email.isNotBlank()) BrandLime else BrandPurple,
+                    text = if (bothLinked) "Linked" else "Action needed",
+                    backgroundColor = if (bothLinked) BrandLime else BrandPurple,
                     textColor = BrandCarbon,
                     modifier = Modifier.pressScale(onClick = onOpenBindingSheet)
                 )
@@ -288,14 +295,14 @@ fun ProfileScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Google / Email", color = palette.textSecondary, fontFamily = BodyFontFamily, fontSize = 13.sp)
+                Text("Google account", color = palette.textSecondary, fontFamily = BodyFontFamily, fontSize = 13.sp)
                 Text(
-                    text = user.email.ifBlank { "Tap to bind" },
-                    color = if (user.email.isNotBlank()) palette.textPrimary else palette.purpleTextOnSurface,
+                    text = if (isGoogleLinked && displayEmail.isNotBlank()) displayEmail else "Tap to link Google",
+                    color = if (isGoogleLinked && displayEmail.isNotBlank()) palette.textPrimary else palette.purpleTextOnSurface,
                     fontFamily = BodyFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    modifier = Modifier.pressScale(enabled = !isReviewerAccount && user.email.isBlank(), onClick = onOpenBindingSheet)
+                    modifier = Modifier.pressScale(enabled = !isReviewerAccount && !isGoogleLinked, onClick = onOpenBindingSheet)
                 )
             }
             Row(
@@ -305,12 +312,12 @@ fun ProfileScreen(
             ) {
                 Text("Mobile OTP", color = palette.textSecondary, fontFamily = BodyFontFamily, fontSize = 13.sp)
                 Text(
-                    text = if (user.phone.isNotBlank()) "+91 ${user.phone}" else "Tap to verify",
-                    color = if (user.phone.isNotBlank()) palette.limeTextOnSurface else palette.purpleTextOnSurface,
+                    text = if (authPhone.length == 10) "+91 $authPhone" else "Tap to verify",
+                    color = if (authPhone.length == 10) palette.limeTextOnSurface else palette.purpleTextOnSurface,
                     fontFamily = BodyFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
-                    modifier = Modifier.pressScale(enabled = !isReviewerAccount && user.phone.isBlank(), onClick = onOpenBindingSheet)
+                    modifier = Modifier.pressScale(enabled = !isReviewerAccount && authPhone.length != 10, onClick = onOpenBindingSheet)
                 )
             }
         }
@@ -354,17 +361,20 @@ fun ProfileScreen(
             ) {
                 if (isEditing) {
                     ProfileLabeledInput("Legal Name", name, { name = it }, palette)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    ProfileLabeledInput("Email Address", email, { email = it }, palette)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    ProfileLabeledInput("Mobile Number", phone, { phone = it }, palette)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "Phone and Google email are managed under Account bindings so both logins stay unified.",
+                        color = palette.textSecondary,
+                        fontFamily = BodyFontFamily,
+                        fontSize = 11.sp
+                    )
                     Spacer(modifier = Modifier.height(18.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
                             .pressScale {
-                                onUpdateProfile(name, email, phone, user.kycJson)
+                                onUpdateProfile(name, displayEmail, displayPhone, user.kycJson)
                                 isEditing = false
                             }
                             .clip(RoundedCornerShape(999.dp))
@@ -381,8 +391,11 @@ fun ProfileScreen(
                     }
                 } else {
                     ProfileFieldRow("Full name", user.name.takeIf { it.isNotBlank() && it != "Member" } ?: "Not set", palette)
-                    ProfileFieldRow("Mobile number", if (user.phone.isNotBlank()) "+91 ${user.phone.filter { it.isDigit() }.takeLast(10)}" else "Not bound", palette)
-                    ProfileFieldRow("Email address", user.email.ifBlank { "Not bound" }, palette)
+                    ProfileFieldRow("Mobile number", if (displayPhone.isNotBlank()) "+91 $displayPhone" else "Not bound", palette)
+                    ProfileFieldRow("Email address", displayEmail.ifBlank { "Not bound" }, palette)
+                    if (user.dob.isNotBlank()) {
+                        ProfileFieldRow("Date of birth", user.dob, palette)
+                    }
                 }
             }
         }

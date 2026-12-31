@@ -2,6 +2,7 @@ package `in`.org.creditbuddy.app.data
 
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,43 +13,48 @@ class FirestoreRepository(private val db: AppDatabase) {
     private val firestore = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
 
+    private var userListener: ListenerRegistration? = null
+    private var loansListener: ListenerRegistration? = null
+    private var txListener: ListenerRegistration? = null
+
     private fun getUserId(): String? = auth.currentUser?.uid
 
-    // Push User to Firestore (respects C-03 hardened firestore.rules: updates only mutable profile/theme fields)
+    fun stopListening() {
+        userListener?.remove()
+        loansListener?.remove()
+        txListener?.remove()
+        userListener = null
+        loansListener = null
+        txListener = null
+    }
+
+    // Push User to Firestore (respects hardened firestore.rules and NEVER overwrites saved fields with blanks!)
     suspend fun syncUserToCloud(user: UserEntity) {
         val uid = user.id.ifBlank { getUserId() } ?: return
         if (PlayReviewAccount.isReviewerUid(uid)) return
         val docRef = firestore.collection("users").document(uid)
         try {
-            val exists = docRef.get().await().exists()
-            if (!exists) {
-                // C-02 fix: only write non-privileged profile fields on create; financial limits, balances, coins, cibil, and KYC flags are server-provisioned
-                val initialMap = hashMapOf<String, Any?>(
-                    "id" to uid,
-                    "uid" to uid,
-                    "name" to user.name.take(120),
-                    "phone" to user.phone.take(24),
-                    "email" to user.email.take(160),
-                    "deviceId" to user.deviceId.take(128),
-                    "deviceModel" to user.deviceModel.take(120),
-                    "isDarkTheme" to user.isDarkTheme,
-                    "lastLoginTimestamp" to user.lastLoginTimestamp,
-                    "lastSyncedAt" to System.currentTimeMillis()
-                )
-                docRef.set(initialMap).await()
-            } else {
-                val profileUpdate = hashMapOf<String, Any?>(
-                    "name" to user.name.take(120),
-                    "phone" to user.phone.take(24),
-                    "email" to user.email.take(160),
-                    "deviceId" to user.deviceId.take(128),
-                    "deviceModel" to user.deviceModel.take(120),
-                    "isDarkTheme" to user.isDarkTheme,
-                    "lastLoginTimestamp" to user.lastLoginTimestamp,
-                    "lastSyncedAt" to System.currentTimeMillis()
-                )
-                docRef.set(profileUpdate, SetOptions.merge()).await()
-            }
+            val cleanName = user.name.trim().take(120)
+            val cleanPhone = user.phone.filter { it.isDigit() }.takeLast(10)
+            val cleanEmail = user.email.trim().take(160)
+            val cleanDob = user.dob.trim().take(16)
+
+            val payload = hashMapOf<String, Any?>(
+                "id" to uid,
+                "uid" to uid,
+                "deviceId" to user.deviceId.take(128),
+                "deviceModel" to user.deviceModel.take(120),
+                "isDarkTheme" to user.isDarkTheme,
+                "lastLoginTimestamp" to user.lastLoginTimestamp,
+                "lastSyncedAt" to System.currentTimeMillis()
+            )
+            // Only merge non-blank identity fields so a fresh login/device never erases cloud data
+            if (cleanName.isNotBlank() && cleanName != "Member") payload["name"] = cleanName
+            if (cleanPhone.length == 10) payload["phone"] = cleanPhone
+            if (cleanEmail.contains("@")) payload["email"] = cleanEmail
+            if (cleanDob.isNotBlank()) payload["dob"] = cleanDob
+
+            docRef.set(payload, SetOptions.merge()).await()
         } catch (_: Exception) {
             // Silently ignore rejected/offline sync without leaking stack traces to logcat
         }
@@ -100,8 +106,9 @@ class FirestoreRepository(private val db: AppDatabase) {
         }
     }
 
-    // Attach Real-Time Snapshot Listeners from Cloud Firestore to local Room DB
+    // Attach Real-Time Snapshot Listeners from Cloud Firestore to local SQLite DB (single active listener set)
     fun listenToCloudSync(scope: CoroutineScope, onProfileLoaded: (UserEntity?) -> Unit = {}) {
+        stopListening()
         val uid = getUserId() ?: run {
             onProfileLoaded(null)
             return
@@ -114,7 +121,7 @@ class FirestoreRepository(private val db: AppDatabase) {
         var firstEmit = true
 
         // 1. User document listener
-        firestore.collection("users").document(uid)
+        userListener = firestore.collection("users").document(uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) {
                     if (firstEmit) {
@@ -131,12 +138,22 @@ class FirestoreRepository(private val db: AppDatabase) {
                     return@addSnapshotListener
                 }
                 val data = snapshot.data ?: return@addSnapshotListener
+                val fbUser = auth.currentUser
+                val authPhone = AuthManager.getLinkedPhone(fbUser)
+                val authEmail = AuthManager.getLinkedEmail(fbUser)
+
+                val remotePhone = (data["phone"] as? String ?: "").filter { it.isDigit() }.takeLast(10)
+                val remoteEmail = (data["email"] as? String ?: "").trim()
+                val remoteName = (data["name"] as? String ?: "").trim()
 
                 val remoteUser = UserEntity(
-                    id = data["id"] as? String ?: uid,
-                    name = (data["name"] as? String ?: "").trim(),
-                    phone = (data["phone"] as? String ?: "").trim(),
-                    email = (data["email"] as? String ?: "").trim(),
+                    id = uid,
+                    name = remoteName.takeIf { it.isNotBlank() && it != "Member" }
+                        ?: fbUser?.displayName?.takeIf { it.isNotBlank() && it != "Member" }
+                        ?: "",
+                    phone = authPhone.ifBlank { remotePhone },
+                    email = authEmail.ifBlank { remoteEmail },
+                    dob = (data["dob"] as? String ?: "").trim(),
                     creditLimit = (data["creditLimit"] as? Number)?.toDouble() ?: 0.0,
                     activeBalance = (data["activeBalance"] as? Number)?.toDouble() ?: 0.0,
                     coins = (data["coins"] as? Number)?.toDouble() ?: 0.0,
@@ -152,6 +169,8 @@ class FirestoreRepository(private val db: AppDatabase) {
                 )
 
                 scope.launch(Dispatchers.IO) {
+                    // Guard against stale callback after account switch/logout
+                    if (auth.currentUser?.uid != uid) return@launch
                     db.userDao().insertOrUpdateUser(remoteUser)
                     if (firstEmit) {
                         firstEmit = false
@@ -161,10 +180,11 @@ class FirestoreRepository(private val db: AppDatabase) {
             }
 
         // 2. Loans subcollection listener
-        firestore.collection("users").document(uid).collection("loans")
+        loansListener = firestore.collection("users").document(uid).collection("loans")
             .addSnapshotListener { querySnapshot, error ->
                 if (error != null || querySnapshot == null) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
+                    if (auth.currentUser?.uid != uid) return@launch
                     for (doc in querySnapshot.documents) {
                         val data = doc.data ?: continue
                         val loan = LoanEntity(
@@ -184,10 +204,11 @@ class FirestoreRepository(private val db: AppDatabase) {
             }
 
         // 3. Transactions subcollection listener
-        firestore.collection("users").document(uid).collection("transactions")
+        txListener = firestore.collection("users").document(uid).collection("transactions")
             .addSnapshotListener { querySnapshot, error ->
                 if (error != null || querySnapshot == null) return@addSnapshotListener
                 scope.launch(Dispatchers.IO) {
+                    if (auth.currentUser?.uid != uid) return@launch
                     for (doc in querySnapshot.documents) {
                         val data = doc.data ?: continue
                         val tx = TransactionEntity(

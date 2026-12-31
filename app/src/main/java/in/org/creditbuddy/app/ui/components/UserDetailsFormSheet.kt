@@ -42,30 +42,73 @@ import java.util.TimeZone
 @Composable
 fun UserDetailsFormSheet(
     initialUser: UserEntity,
+    authPhone: String = "",
+    authEmail: String = "",
+    isGoogleLinked: Boolean = false,
+    onVerifyPhoneOtp: (phone: String, otp: String, onResult: (Boolean, String?) -> Unit) -> Unit,
+    onLinkGoogleAccount: (idToken: String, onResult: (String?, String?) -> Unit) -> Unit,
     onSaveProfile: (name: String, phone: String, email: String, dob: String) -> Unit,
-    onLinkGoogleAccount: (idToken: String, onResult: (String?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val palette = LocalAppPalette.current
     val coroutineScope = rememberCoroutineScope()
 
-    var name by remember(initialUser.id) {
-        mutableStateOf(initialUser.name.takeIf { it.isNotBlank() && it != "Member" } ?: "")
-    }
-    var phone by remember(initialUser.id) { mutableStateOf(initialUser.phone) }
-    var email by remember(initialUser.id) { mutableStateOf(initialUser.email) }
-    var dobDisplay by remember(initialUser.id) { mutableStateOf("") }
-    var dobIso by remember(initialUser.id) { mutableStateOf("") }
-    var dobAgeYears by remember(initialUser.id) { mutableIntStateOf(0) }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var dobDisplay by remember { mutableStateOf("") }
+    var dobIso by remember { mutableStateOf("") }
+    var dobAgeYears by remember { mutableIntStateOf(0) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    val hasInitialPhone = initialUser.phone.filter { it.isDigit() }.length >= 10
-    val hasInitialEmail = initialUser.email.contains("@")
-    var isPhoneVerified by remember(initialUser.id) { mutableStateOf(hasInitialPhone) }
-    var isEmailBound by remember(initialUser.id) { mutableStateOf(hasInitialEmail) }
+    val authHasPhone = authPhone.filter { it.isDigit() }.length == 10
+    val authHasGoogleOrEmail = isGoogleLinked || authEmail.contains("@")
+
+    var isPhoneVerified by remember { mutableStateOf(authHasPhone) }
+    var isEmailBound by remember { mutableStateOf(authHasGoogleOrEmail) }
     var isLinkingGoogle by remember { mutableStateOf(false) }
     var linkError by remember { mutableStateOf<String?>(null) }
+
+    // Keep sheet state in sync with Firebase Auth & Firestore (never freeze empty initial state!)
+    LaunchedEffect(initialUser.id, initialUser.name, initialUser.phone, initialUser.email, initialUser.dob, authPhone, authEmail, isGoogleLinked) {
+        val loadedName = initialUser.name.takeIf { it.isNotBlank() && it != "Member" }.orEmpty()
+        if (name.isBlank() && loadedName.isNotBlank()) name = loadedName
+
+        val resolvedPhone = authPhone.ifBlank { initialUser.phone.filter { it.isDigit() }.takeLast(10) }
+        if (phone.isBlank() && resolvedPhone.isNotBlank()) phone = resolvedPhone
+        if (authHasPhone) {
+            phone = authPhone
+            isPhoneVerified = true
+        }
+
+        val resolvedEmail = authEmail.ifBlank { initialUser.email.trim() }
+        if (email.isBlank() && resolvedEmail.isNotBlank()) email = resolvedEmail
+        if (authHasGoogleOrEmail) {
+            email = authEmail.ifBlank { email }
+            isEmailBound = true
+        }
+
+        if (dobIso.isBlank() && initialUser.dob.isNotBlank()) {
+            dobIso = initialUser.dob
+            runCatching {
+                val parser = SimpleDateFormat("dd/MM/yyyy", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                val parsed = parser.parse(initialUser.dob)
+                if (parsed != null) {
+                    dobDisplay = SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).apply {
+                        timeZone = TimeZone.getTimeZone("UTC")
+                    }.format(parsed)
+                    val sel = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { time = parsed }
+                    val now = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+                    var age = now.get(Calendar.YEAR) - sel.get(Calendar.YEAR)
+                    if (now.get(Calendar.DAY_OF_YEAR) < sel.get(Calendar.DAY_OF_YEAR)) age--
+                    dobAgeYears = age.coerceAtLeast(0)
+                }
+            }
+        }
+    }
 
     val googleLinkLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -86,6 +129,9 @@ fun UserDetailsFormSheet(
                         linkError = err
                     }
                 }
+            } else {
+                isLinkingGoogle = false
+                linkError = "Google sign-in did not return a token."
             }
         } catch (_: Exception) {
             isLinkingGoogle = false
@@ -107,11 +153,6 @@ fun UserDetailsFormSheet(
             override fun isSelectableYear(year: Int): Boolean = year <= calendar18YearsAgo.get(Calendar.YEAR)
         }
     )
-
-    val isEmailValid = remember(email) {
-        val e = email.trim()
-        e.contains("@") && e.contains(".") && e.length >= 6
-    }
 
     var otpSent by remember { mutableStateOf(false) }
     var enteredOtp by remember { mutableStateOf("") }
@@ -166,10 +207,28 @@ fun UserDetailsFormSheet(
         }
     }
 
-    val canDismiss = hasInitialPhone && hasInitialEmail
+    fun submitOtp(code: String) {
+        if (code.length != 6 || isVerifyingOtp) return
+        isVerifyingOtp = true
+        otpErrorMessage = null
+        onVerifyPhoneOtp(phone, code) { ok, err ->
+            isVerifyingOtp = false
+            if (ok) {
+                isPhoneVerified = true
+                otpSent = false
+                enteredOtp = ""
+                otpErrorMessage = null
+            } else {
+                otpErrorMessage = err ?: "Invalid or expired OTP."
+            }
+        }
+    }
+
+    val canDismiss = authHasPhone && authHasGoogleOrEmail
     val headingText = when {
-        hasInitialEmail && !isPhoneVerified -> "Bind mobile number"
-        hasInitialPhone && !hasInitialEmail -> "Bind email or Google"
+        canDismiss -> "Account bindings"
+        authHasGoogleOrEmail && !isPhoneVerified -> "Bind mobile number"
+        authHasPhone && !isEmailBound -> "Bind Google account"
         else -> "Complete your profile"
     }
 
@@ -218,7 +277,7 @@ fun UserDetailsFormSheet(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "One-time setup to keep your account recoverable",
+                            text = "Links your phone and Google account to one single profile",
                             color = palette.textSecondary,
                             fontFamily = BodyFontFamily,
                             fontSize = 12.sp
@@ -229,7 +288,7 @@ fun UserDetailsFormSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Name (always clear and saved to Firestore + Firebase Auth)
+            // Name
             Text(
                 text = "Full name",
                 color = palette.textSecondary,
@@ -255,7 +314,7 @@ fun UserDetailsFormSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Email / Google Binding Card
+            // Google Account Binding Card (linked directly to Firebase Auth — never separate!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -263,7 +322,7 @@ fun UserDetailsFormSheet(
                     .background(cardBg)
                     .border(
                         width = 1.dp,
-                        color = if (isEmailValid) BrandLime else palette.border,
+                        color = if (isEmailBound) BrandLime else palette.border,
                         shape = RoundedCornerShape(20.dp)
                     )
                     .padding(14.dp),
@@ -275,20 +334,20 @@ fun UserDetailsFormSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Email / Google account",
+                        text = "Google account",
                         color = palette.textPrimary,
                         fontFamily = DisplayFontFamily,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                     StatusPill(
-                        text = if (isEmailValid) "Ready" else "Required",
-                        backgroundColor = if (isEmailValid) BrandLime else BrandPurple,
+                        text = if (isEmailBound) "Linked" else "Required",
+                        backgroundColor = if (isEmailBound) BrandLime else BrandPurple,
                         textColor = BrandCarbon
                     )
                 }
 
-                if (hasInitialEmail || isEmailBound) {
+                if (isEmailBound && email.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.Verified,
@@ -306,25 +365,16 @@ fun UserDetailsFormSheet(
                         )
                     }
                 } else {
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it.trim() },
-                        placeholder = { Text("Enter your email address") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = accentInk,
-                            unfocusedBorderColor = palette.border,
-                            focusedTextColor = palette.textPrimary,
-                            unfocusedTextColor = palette.textPrimary
-                        )
+                    Text(
+                        text = "Link Google so signing in with Google or OTP opens this exact same account.",
+                        color = palette.textSecondary,
+                        fontFamily = BodyFontFamily,
+                        fontSize = 12.sp
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .height(46.dp)
                             .pressScale(enabled = !isLinkingGoogle) {
                                 linkError = null
                                 val client = AuthManager.getGoogleSignInClient(context)
@@ -339,7 +389,7 @@ fun UserDetailsFormSheet(
                             color = BrandCarbon,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            fontSize = 13.sp
                         )
                     }
                     linkError?.let { err ->
@@ -350,7 +400,7 @@ fun UserDetailsFormSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Mobile WhatsApp OTP Verification Card
+            // Mobile WhatsApp OTP Verification Card (server binds phone onto this exact Firebase Auth UID!)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -383,7 +433,7 @@ fun UserDetailsFormSheet(
                     )
                 }
 
-                if (isPhoneVerified) {
+                if (isPhoneVerified && phone.length >= 10) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
@@ -393,7 +443,7 @@ fun UserDetailsFormSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "+91 ${phone.filter { it.isDigit() }.takeLast(10)} verified",
+                            text = "+91 ${phone.filter { it.isDigit() }.takeLast(10)} linked",
                             color = palette.textPrimary,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -489,17 +539,7 @@ fun UserDetailsFormSheet(
                             val digits = input.filter { it.isDigit() }.take(6)
                             enteredOtp = digits
                             if (digits.length == 6 && !isVerifyingOtp) {
-                                isVerifyingOtp = true
-                                coroutineScope.launch {
-                                    val res = WhatsAppOtpRepository.verifyOtpWithServer(phone, digits)
-                                    isVerifyingOtp = false
-                                    res.onSuccess {
-                                        isPhoneVerified = true
-                                        otpErrorMessage = null
-                                    }.onFailure { err ->
-                                        otpErrorMessage = err.message ?: "Invalid or expired OTP."
-                                    }
-                                }
+                                submitOtp(digits)
                             }
                         },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -564,24 +604,14 @@ fun UserDetailsFormSheet(
                             .fillMaxWidth()
                             .height(44.dp)
                             .pressScale(enabled = enteredOtp.length == 6 && !isVerifyingOtp) {
-                                isVerifyingOtp = true
-                                coroutineScope.launch {
-                                    val res = WhatsAppOtpRepository.verifyOtpWithServer(phone, enteredOtp)
-                                    isVerifyingOtp = false
-                                    res.onSuccess {
-                                        isPhoneVerified = true
-                                        otpErrorMessage = null
-                                    }.onFailure { err ->
-                                        otpErrorMessage = err.message ?: "Invalid or expired OTP."
-                                    }
-                                }
+                                submitOtp(enteredOtp)
                             }
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (enteredOtp.length == 6) BrandLime else (if (palette.isDark) SurfaceDarkAlt else BorderLight)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (isVerifyingOtp) "Verifying..." else "Verify phone OTP",
+                            text = if (isVerifyingOtp) "Linking & verifying..." else "Verify & bind phone",
                             color = if (enteredOtp.length == 6) BrandCarbon else palette.textSecondary,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -597,7 +627,7 @@ fun UserDetailsFormSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Material 3 DatePicker selector (replaces clunky manual DD/MM/YYYY typing)
+            // Material 3 DatePicker selector
             Text(
                 text = "Date of birth (optional, 18+)",
                 color = palette.textSecondary,
@@ -689,7 +719,7 @@ fun UserDetailsFormSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            val canSubmit = name.trim().isNotBlank() && isEmailValid && isPhoneVerified
+            val canSubmit = name.trim().isNotBlank() && isEmailBound && isPhoneVerified
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -704,7 +734,7 @@ fun UserDetailsFormSheet(
                 Text(
                     text = when {
                         name.trim().isBlank() -> "Enter your full name"
-                        !isEmailValid -> "Bind your email or Google account"
+                        !isEmailBound -> "Link your Google account"
                         !isPhoneVerified -> "Verify your mobile via OTP"
                         else -> "Save & continue"
                     },

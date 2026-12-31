@@ -9,6 +9,7 @@ data class UserEntity(
     val name: String = "",
     val phone: String = "",
     val email: String = "",
+    val dob: String = "",
     val creditLimit: Double = 0.0,
     val activeBalance: Double = 0.0,
     val coins: Double = 0.0,

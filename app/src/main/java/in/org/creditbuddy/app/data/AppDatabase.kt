@@ -4,7 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "creditbuddy_local.db", null, 2) {
+class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "creditbuddy_local.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE IF NOT EXISTS users (
@@ -12,6 +12,7 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "creditbud
                 name TEXT,
                 phone TEXT,
                 email TEXT,
+                dob TEXT DEFAULT '',
                 creditLimit REAL,
                 activeBalance REAL,
                 coins REAL,
@@ -66,6 +67,13 @@ class AppDatabaseHelper(context: Context) : SQLiteOpenHelper(context, "creditbud
                 db.execSQL("DROP TABLE IF EXISTS loans")
                 db.execSQL("DROP TABLE IF EXISTS transactions")
                 onCreate(db)
+            }
+        }
+        if (oldVersion < 3) {
+            try {
+                db.execSQL("ALTER TABLE users ADD COLUMN dob TEXT DEFAULT ''")
+            } catch (_: Exception) {
+                // Column may already exist on fresh v3 installs
             }
         }
     }

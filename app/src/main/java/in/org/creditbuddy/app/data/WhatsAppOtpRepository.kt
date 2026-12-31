@@ -8,22 +8,25 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
+data class OtpVerifyResult(
+    val customToken: String?,
+    val uid: String,
+    val bound: Boolean,
+    val merged: Boolean,
+    val phone: String,
+    val email: String
+)
+
 /**
- * Hardened OTP client (C-02 fix):
- * - Hardcoded live Renflair API key completely removed from the Android APK.
- * - No OTP generation or GET query-string secrets on the client.
- * - Routes OTP send/verify through HTTPS POST endpoints on the deployed dashboard backend:
- *     POST {serverBaseUrl}/api/mobile/otp/send
- *     POST {serverBaseUrl}/api/mobile/otp/verify  (issues Firebase Custom Token)
- * - Dedicated Play Console Reviewer sandbox continues only for the configured read-only UID.
+ * Hardened OTP client:
+ * - No secrets ship inside the Android APK.
+ * - Routes OTP send/verify through HTTPS POST endpoints on https://panel.creditbuddy.org.in.
+ * - When `authIdToken` is passed to `verifyOtpResult`, the server binds the verified phone
+ *   directly onto that signed-in Firebase Auth user (single unified UID, never split accounts).
  */
 object WhatsAppOtpRepository {
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-    /**
-     * Deployed HTTPS dashboard origin handling server-side OTP dispatch & custom-token issuance.
-     * No Renflair or Firebase secrets ever ship inside the Android APK.
-     */
     @Volatile
     var serverBaseUrl: String = "https://panel.creditbuddy.org.in"
 
@@ -64,7 +67,7 @@ object WhatsAppOtpRepository {
                 val req = Request.Builder()
                     .url("$base/api/mobile/otp/send")
                     .post(payload.toRequestBody(JSON_MEDIA))
-                    .header("User-Agent", "Creditbuddy-App/1.7")
+                    .header("User-Agent", "Creditbuddy-App/1.7.1")
                     .build()
 
                 `in`.org.creditbuddy.app.okHttp.newCall(req).execute().use { res ->
@@ -87,7 +90,11 @@ object WhatsAppOtpRepository {
         }
     }
 
-    suspend fun verifyOtpWithServer(phoneNumber: String, enteredOtp: String): Result<String?> {
+    suspend fun verifyOtpResult(
+        phoneNumber: String,
+        enteredOtp: String,
+        authIdToken: String? = null
+    ): Result<OtpVerifyResult> {
         return withContext(Dispatchers.IO) {
             val cleanPhone = PlayReviewAccount.normalizePhone(phoneNumber)
             val trimmed = enteredOtp.trim()
@@ -103,20 +110,32 @@ object WhatsAppOtpRepository {
                     .put("otp", trimmed)
                     .toString()
 
-                val req = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url("$base/api/mobile/otp/verify")
                     .post(payload.toRequestBody(JSON_MEDIA))
-                    .header("User-Agent", "Creditbuddy-App/1.7")
-                    .build()
+                    .header("User-Agent", "Creditbuddy-App/1.7.1")
 
-                `in`.org.creditbuddy.app.okHttp.newCall(req).execute().use { res ->
+                if (!authIdToken.isNullOrBlank()) {
+                    reqBuilder.header("Authorization", "Bearer $authIdToken")
+                }
+
+                `in`.org.creditbuddy.app.okHttp.newCall(reqBuilder.build()).execute().use { res ->
                     val body = res.body?.string().orEmpty()
                     val json = runCatching { JSONObject(body) }.getOrNull()
                     if (res.isSuccessful && json?.optBoolean("success") == true) {
                         val token = json.optString("customToken").ifBlank { null }
                         lastCustomToken = token
                         activePhone = null
-                        Result.success(token)
+                        Result.success(
+                            OtpVerifyResult(
+                                customToken = token,
+                                uid = json.optString("uid"),
+                                bound = json.optBoolean("bound", false),
+                                merged = json.optBoolean("merged", false),
+                                phone = json.optString("phone").ifBlank { cleanPhone },
+                                email = json.optString("email")
+                            )
+                        )
                     } else {
                         val err = json?.optString("error")?.takeIf { it.isNotBlank() }
                             ?: "Invalid or expired verification code."
@@ -129,10 +148,10 @@ object WhatsAppOtpRepository {
         }
     }
 
-    /**
-     * Offline verification is disabled (H-06 fix); all OTP checks including Play Console
-     * reviewer verification must go through `verifyOtpWithServer`.
-     */
+    suspend fun verifyOtpWithServer(phoneNumber: String, enteredOtp: String): Result<String?> {
+        return verifyOtpResult(phoneNumber, enteredOtp, null).map { it.customToken }
+    }
+
     fun verifyOtp(phoneNumber: String, enteredOtp: String): Boolean = false
 
     fun clear() {

@@ -30,9 +30,9 @@ android {
     defaultConfig {
         applicationId = "in.org.creditbuddy.app"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 8
-        versionName = "1.7"
+        targetSdk = 36
+        versionCode = 10
+        versionName = "1.7.2"
     }
 
     signingConfigs {
@@ -61,6 +61,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             } else if (allowDebugReleaseSigning) {

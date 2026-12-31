@@ -102,6 +102,20 @@ fun MainNavigation(
 
     val user by viewModel.userState.collectAsState()
     val hasLoadedCloudProfile by viewModel.hasLoadedCloudProfile.collectAsState()
+    val authVersion by viewModel.authVersion.collectAsState()
+    val currentUid by viewModel.currentUserId.collectAsState()
+    val fbUser = remember(currentUid, authVersion) {
+        `in`.org.creditbuddy.app.data.AuthManager.getCurrentUser()
+    }
+    val authPhone = remember(fbUser, authVersion) {
+        `in`.org.creditbuddy.app.data.AuthManager.getLinkedPhone(fbUser)
+    }
+    val authEmail = remember(fbUser, authVersion) {
+        `in`.org.creditbuddy.app.data.AuthManager.getLinkedEmail(fbUser)
+    }
+    val isGoogleLinked = remember(fbUser, authVersion) {
+        `in`.org.creditbuddy.app.data.AuthManager.hasGoogleProvider(fbUser)
+    }
     val loans by viewModel.loansState.collectAsState()
     val transactions by viewModel.transactionsState.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
@@ -257,9 +271,6 @@ fun MainNavigation(
             SplashFlowScreen(
                 onAuthSuccess = {
                     localAuthOverride = true
-                    if (user.phone.isBlank()) {
-                        showDetailsFormSheet = true
-                    }
                 },
                 onGoogleSignIn = { idToken ->
                     viewModel.handleGoogleSignIn(idToken) { success ->
@@ -269,9 +280,6 @@ fun MainNavigation(
                                 mapOf("method" to "google")
                             )
                             localAuthOverride = true
-                            if (user.phone.isBlank()) {
-                                showDetailsFormSheet = true
-                            }
                         } else {
                             `in`.org.creditbuddy.app.telemetry.Telemetry.error(
                                 "AUTH",
@@ -289,9 +297,6 @@ fun MainNavigation(
                             )
                         }
                         localAuthOverride = true
-                        if (!isReviewer && user.email.isBlank()) {
-                            showDetailsFormSheet = true
-                        }
                     }
                 }
             )
@@ -420,6 +425,9 @@ fun MainNavigation(
 
                             else -> ProfileScreen(
                                 user = user,
+                                authPhone = authPhone,
+                                authEmail = authEmail,
+                                isGoogleLinked = isGoogleLinked,
                                 isDarkTheme = isDarkTheme,
                                 bottomNavPadding = bottomPadding,
                                 complaints = userComplaints,
@@ -445,12 +453,14 @@ fun MainNavigation(
                                 onDeleteAccount = { done ->
                                     viewModel.deleteAccountAndData(context) { ok, err ->
                                         if (ok) {
+                                            showDetailsFormSheet = false
                                             localAuthOverride = false
                                         }
                                         done(ok, err)
                                     }
                                 },
                                 onLogout = {
+                                    showDetailsFormSheet = false
                                     viewModel.signOut(context)
                                     localAuthOverride = false
                                 }
@@ -505,26 +515,42 @@ fun MainNavigation(
                         .statusBarsPadding()
                 )
 
-                // 5. One-time Bidirectional Account Binding Sheet (waits for cloud profile load so it never pops up unnecessarily!)
-                val isReviewer = `in`.org.creditbuddy.app.data.PlayReviewAccount.isReviewerUid(user.id)
-                val boundLocally = viewModel.isProfileBoundLocally(user.id)
-                val hasValidPhone = user.phone.filter { it.isDigit() }.length >= 10
-                val hasValidEmail = user.email.contains("@")
-                val needsBinding = !isReviewer && user.id.isNotBlank() && (
-                    showDetailsFormSheet || (hasLoadedCloudProfile && !boundLocally && (!hasValidPhone || !hasValidEmail))
-                    )
+                // 5. One-time Unified Account Binding Sheet (driven ONLY by live Firebase Auth + loaded cloud profile!)
+                val isReviewer = `in`.org.creditbuddy.app.data.PlayReviewAccount.isReviewerUid(currentUid.ifBlank { user.id })
+                val hasAuthPhone = authPhone.filter { it.isDigit() }.length == 10
+                val hasAuthGoogleOrEmail = isGoogleLinked || authEmail.contains("@")
+                // Latch open once triggered so verifying OTP doesn't close the sheet before user taps Save & continue
+                var bindingSheetLatched by remember(currentUid) { mutableStateOf(false) }
+                LaunchedEffect(currentUid, isReviewer, showDetailsFormSheet, hasLoadedCloudProfile, hasAuthPhone, hasAuthGoogleOrEmail) {
+                    if (!isReviewer && currentUid.isNotBlank()) {
+                        if (showDetailsFormSheet || (hasLoadedCloudProfile && (!hasAuthPhone || !hasAuthGoogleOrEmail))) {
+                            bindingSheetLatched = true
+                        }
+                    } else {
+                        bindingSheetLatched = false
+                    }
+                }
+                val needsBinding = !isReviewer && currentUid.isNotBlank() && bindingSheetLatched
                 if (needsBinding) {
                     UserDetailsFormSheet(
                         initialUser = user,
+                        authPhone = authPhone,
+                        authEmail = authEmail,
+                        isGoogleLinked = isGoogleLinked,
+                        onVerifyPhoneOtp = { phone, otp, cb ->
+                            viewModel.bindPhoneToCurrentAccount(phone, otp, cb)
+                        },
                         onLinkGoogleAccount = { idToken, cb ->
                             viewModel.bindGoogleEmailToCurrentAccount(idToken, cb)
                         },
-                        onSaveProfile = { name, phone, email, _ ->
-                            viewModel.updateUserProfile(name, email, phone, "")
+                        onSaveProfile = { name, phone, email, dob ->
+                            viewModel.updateUserProfile(name, email, phone, user.kycJson, dob)
                             showDetailsFormSheet = false
+                            bindingSheetLatched = false
                         },
                         onDismiss = {
                             showDetailsFormSheet = false
+                            bindingSheetLatched = false
                         }
                     )
                 }
