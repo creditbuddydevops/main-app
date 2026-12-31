@@ -22,8 +22,8 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
     private val userDao = db.userDao()
     private val loanDao = db.loanDao()
     private val transactionDao = db.transactionDao()
-    private val firestoreRepo = FirestoreRepository(db)
-    val remoteConfig = RemoteConfigManager()
+    private val firestoreRepo = FirestoreRepository(db, application)
+    val remoteConfig = RemoteConfigManager(application)
 
     val remoteAppConfig: StateFlow<RemoteAppConfig> = remoteConfig.appConfig
     val activeFestival: StateFlow<RemoteFestival?> = remoteConfig.activeFestival
@@ -71,14 +71,20 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 return@launch
             }
             authVersion.value++
-            firestoreRepo.listenToCloudSync(viewModelScope) { loadedUser ->
-                if (loadedUser != null) {
-                    markProfileBound(uid, loadedUser)
+            firestoreRepo.listenToCloudSync(
+                scope = viewModelScope,
+                onAdminState = { admin -> remoteConfig.updateUserAdminState(admin) },
+                onProfileLoaded = { loadedUser ->
+                    if (loadedUser != null) {
+                        markProfileBound(uid, loadedUser)
+                    }
+                    authVersion.value++
+                    hasLoadedCloudProfile.value = true
                 }
-                authVersion.value++
-                hasLoadedCloudProfile.value = true
+            )
+            if (!isWaitlistJoinedLocally(uid)) {
+                remoteConfig.listenToUserWaitlist(uid)
             }
-            remoteConfig.listenToUserWaitlist(uid)
         }
     }
 
@@ -143,7 +149,6 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             currentUserId.value = initialUid
             startCloudSync(initialUid)
             remoteConfig.listenToUserComplaints(initialUid)
-            remoteConfig.listenToUserAdminState(initialUid)
         } else {
             hasLoadedCloudProfile.value = true
         }
@@ -156,7 +161,6 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 authVersion.value++
                 startCloudSync(u.uid)
                 remoteConfig.listenToUserComplaints(u.uid)
-                remoteConfig.listenToUserAdminState(u.uid)
             }
         }
 
@@ -246,7 +250,6 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                     firestoreRepo.syncUserToCloud(updatedUser)
                     startCloudSync(uid)
                     remoteConfig.listenToUserComplaints(uid)
-                    remoteConfig.listenToUserAdminState(uid)
                     val greeting = updatedUser.name.ifBlank { "to Creditbuddy" }
                     _uiEvent.emit(UiEvent.ShowToast("Welcome $greeting!"))
                     onComplete(true)
@@ -264,6 +267,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
     fun signOut(context: android.content.Context) {
         themePrefs.edit().putBoolean("is_reviewer_session", false).apply()
         firestoreRepo.stopListening()
+        remoteConfig.clearUserAdminState()
         WhatsAppOtpRepository.clear()
         AuthManager.signOut(context)
         currentUserId.value = ""
@@ -407,7 +411,6 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             firestoreRepo.syncUserToCloud(updatedUser)
             startCloudSync(uid)
             remoteConfig.listenToUserComplaints(uid)
-            remoteConfig.listenToUserAdminState(uid)
             _uiEvent.emit(UiEvent.ShowToast("Phone verified & bound to $deviceModel"))
             onComplete()
         }
@@ -579,7 +582,6 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                         authVersion.value++
                         startCloudSync(mergedUid)
                         remoteConfig.listenToUserComplaints(mergedUid)
-                        remoteConfig.listenToUserAdminState(mergedUid)
                         _uiEvent.emit(UiEvent.ShowToast("Phone & Google merged into one account!"))
                         onResult(mergedEmail, null)
                     } else {

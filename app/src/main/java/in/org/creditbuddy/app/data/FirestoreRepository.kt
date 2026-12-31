@@ -1,5 +1,6 @@
 package `in`.org.creditbuddy.app.data
 
+import android.content.Context
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -9,9 +10,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-class FirestoreRepository(private val db: AppDatabase) {
+class FirestoreRepository(private val db: AppDatabase, context: Context) {
     private val firestore = FirebaseFirestore.getInstance()
     private val auth = FirebaseAuth.getInstance()
+    private val syncPrefs = context.applicationContext.getSharedPreferences("creditbuddy_sync_cache", Context.MODE_PRIVATE)
 
     private var userListener: ListenerRegistration? = null
     private var loansListener: ListenerRegistration? = null
@@ -28,17 +30,39 @@ class FirestoreRepository(private val db: AppDatabase) {
         txListener = null
     }
 
-    // Push User to Firestore (respects hardened firestore.rules and NEVER overwrites saved fields with blanks!)
-    suspend fun syncUserToCloud(user: UserEntity) {
+    fun clearSyncCache() {
+        syncPrefs.edit().clear().apply()
+    }
+
+    // Push User to Firestore (skips redundant writes when profile fingerprint unchanged & synced within 24h)
+    suspend fun syncUserToCloud(user: UserEntity, force: Boolean = false) {
         val uid = user.id.ifBlank { getUserId() } ?: return
         if (PlayReviewAccount.isReviewerUid(uid)) return
+
+        val cleanName = user.name.trim().take(120)
+        val cleanPhone = user.phone.filter { it.isDigit() }.takeLast(10)
+        val cleanEmail = user.email.trim().take(160)
+        val cleanDob = user.dob.trim().take(16)
+        val fingerprint = listOf(
+            cleanName,
+            cleanPhone,
+            cleanEmail,
+            cleanDob,
+            user.deviceId.take(128),
+            user.deviceModel.take(120),
+            user.isDarkTheme.toString()
+        ).joinToString("|")
+
+        val now = System.currentTimeMillis()
+        val lastFp = syncPrefs.getString("user_fp_$uid", null)
+        val lastWriteMs = syncPrefs.getLong("user_write_ms_$uid", 0L)
+        val oneDayMs = 24L * 60L * 60L * 1000L
+        if (!force && fingerprint == lastFp && (now - lastWriteMs) < oneDayMs) {
+            return
+        }
+
         val docRef = firestore.collection("users").document(uid)
         try {
-            val cleanName = user.name.trim().take(120)
-            val cleanPhone = user.phone.filter { it.isDigit() }.takeLast(10)
-            val cleanEmail = user.email.trim().take(160)
-            val cleanDob = user.dob.trim().take(16)
-
             val payload = hashMapOf<String, Any?>(
                 "id" to uid,
                 "uid" to uid,
@@ -46,7 +70,7 @@ class FirestoreRepository(private val db: AppDatabase) {
                 "deviceModel" to user.deviceModel.take(120),
                 "isDarkTheme" to user.isDarkTheme,
                 "lastLoginTimestamp" to user.lastLoginTimestamp,
-                "lastSyncedAt" to System.currentTimeMillis()
+                "lastSyncedAt" to now
             )
             // Only merge non-blank identity fields so a fresh login/device never erases cloud data
             if (cleanName.isNotBlank() && cleanName != "Member") payload["name"] = cleanName
@@ -55,6 +79,10 @@ class FirestoreRepository(private val db: AppDatabase) {
             if (cleanDob.isNotBlank()) payload["dob"] = cleanDob
 
             docRef.set(payload, SetOptions.merge()).await()
+            syncPrefs.edit()
+                .putString("user_fp_$uid", fingerprint)
+                .putLong("user_write_ms_$uid", now)
+                .apply()
         } catch (_: Exception) {
             // Silently ignore rejected/offline sync without leaking stack traces to logcat
         }
@@ -106,8 +134,12 @@ class FirestoreRepository(private val db: AppDatabase) {
         }
     }
 
-    // Attach Real-Time Snapshot Listeners from Cloud Firestore to local SQLite DB (single active listener set)
-    fun listenToCloudSync(scope: CoroutineScope, onProfileLoaded: (UserEntity?) -> Unit = {}) {
+    // Single consolidated users/{uid} listener (also delivers admin state so no duplicate listener is attached!)
+    fun listenToCloudSync(
+        scope: CoroutineScope,
+        onAdminState: (RemoteUserAdminState) -> Unit = {},
+        onProfileLoaded: (UserEntity?) -> Unit = {}
+    ) {
         stopListening()
         val uid = getUserId() ?: run {
             onProfileLoaded(null)
@@ -120,7 +152,7 @@ class FirestoreRepository(private val db: AppDatabase) {
 
         var firstEmit = true
 
-        // 1. User document listener
+        // 1. Single user document listener (profile + admin frozen/banned/note state)
         userListener = firestore.collection("users").document(uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) {
@@ -138,6 +170,14 @@ class FirestoreRepository(private val db: AppDatabase) {
                     return@addSnapshotListener
                 }
                 val data = snapshot.data ?: return@addSnapshotListener
+                onAdminState(
+                    RemoteUserAdminState(
+                        isFrozen = snapshot.getBoolean("isFrozen") ?: false,
+                        isBanned = snapshot.getBoolean("isBanned") ?: false,
+                        adminNote = snapshot.getString("adminNote") ?: ""
+                    )
+                )
+
                 val fbUser = auth.currentUser
                 val authPhone = AuthManager.getLinkedPhone(fbUser)
                 val authEmail = AuthManager.getLinkedEmail(fbUser)
@@ -168,8 +208,19 @@ class FirestoreRepository(private val db: AppDatabase) {
                     lastLoginTimestamp = (data["lastLoginTimestamp"] as? Number)?.toLong() ?: 0L
                 )
 
+                // Record remote fingerprint so login doesn't write unchanged profile back to Firestore
+                val fp = listOf(
+                    remoteUser.name.trim().take(120),
+                    remoteUser.phone.filter { it.isDigit() }.takeLast(10),
+                    remoteUser.email.trim().take(160),
+                    remoteUser.dob.trim().take(16),
+                    remoteUser.deviceId.take(128),
+                    remoteUser.deviceModel.take(120),
+                    remoteUser.isDarkTheme.toString()
+                ).joinToString("|")
+                syncPrefs.edit().putString("user_fp_$uid", fp).apply()
+
                 scope.launch(Dispatchers.IO) {
-                    // Guard against stale callback after account switch/logout
                     if (auth.currentUser?.uid != uid) return@launch
                     db.userDao().insertOrUpdateUser(remoteUser)
                     if (firstEmit) {

@@ -197,12 +197,14 @@ data class UserComplaint(
     val createdAt: String = ""
 )
 
-class RemoteConfigManager {
+class RemoteConfigManager(context: android.content.Context? = null) {
     private val db: FirebaseFirestore? = try {
         FirebaseFirestore.getInstance()
     } catch (_: Exception) {
         null
     }
+    private val cachePrefs = context?.applicationContext?.getSharedPreferences("remote_config_cache", android.content.Context.MODE_PRIVATE)
+    private val cacheTtlMs = 15L * 60L * 1000L // 15-min TTL saves server reads on repeated app opens
 
     private val registrations = mutableListOf<ListenerRegistration>()
     private var complaintsReg: ListenerRegistration? = null
@@ -258,11 +260,270 @@ class RemoteConfigManager {
         }
     }
 
+    private fun isCacheFresh(): Boolean {
+        val last = cachePrefs?.getLong("catalog_fetched_at", 0L) ?: 0L
+        return last > 0L && (System.currentTimeMillis() - last) < cacheTtlMs
+    }
+
+    private fun markCacheFresh() {
+        cachePrefs?.edit()?.putLong("catalog_fetched_at", System.currentTimeMillis())?.apply()
+    }
+
+    private fun fetchCatalogCollections(firestore: FirebaseFirestore, forceServer: Boolean = false) {
+        val preferredSource = if (!forceServer && isCacheFresh()) {
+            com.google.firebase.firestore.Source.CACHE
+        } else {
+            com.google.firebase.firestore.Source.DEFAULT
+        }
+        val shouldStampServer = preferredSource != com.google.firebase.firestore.Source.CACHE
+
+        fun applyFestivals(snap: com.google.firebase.firestore.QuerySnapshot) {
+            cachedFestivals = snap.documents.map { d ->
+                RemoteFestival(
+                    id = d.id,
+                    name = d.getString("name") ?: "",
+                    enabled = d.getBoolean("enabled") ?: false,
+                    priority = (d.getLong("priority") ?: 0L).toInt(),
+                    startAt = (d.getString("startAt") ?: "").take(10),
+                    endAt = (d.getString("endAt") ?: "").take(10),
+                    accentHex = d.getString("accentHex") ?: "#D8FF54",
+                    secondaryHex = d.getString("secondaryHex") ?: "#C575F8",
+                    bannerBgHex = d.getString("bannerBgHex") ?: "#181818",
+                    bannerTextHex = d.getString("bannerTextHex") ?: "#FFFFFF",
+                    greetingTitle = d.getString("greetingTitle") ?: "",
+                    greetingSubtitle = d.getString("greetingSubtitle") ?: "",
+                    badgeLabel = d.getString("badgeLabel") ?: "EVENT",
+                    ctaText = d.getString("ctaText") ?: "",
+                    ctaRoute = d.getString("ctaRoute") ?: "",
+                    walletTag = d.getString("walletTag") ?: "",
+                    heroImageUrl = d.getString("heroImageUrl") ?: "",
+                    walletArtUrl = d.getString("walletArtUrl") ?: ""
+                )
+            }
+            resolveActiveFestival(cachedFestivals, _appConfig.value.activeFestivalId)
+        }
+
+        fun applyBanners(snap: com.google.firebase.firestore.QuerySnapshot) {
+            val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+            _banners.value = snap.documents.mapNotNull { d ->
+                if (d.getBoolean("enabled") != true) return@mapNotNull null
+                val startAt = (d.getString("startAt") ?: "").take(10)
+                val endAt = (d.getString("endAt") ?: "").take(10)
+                if (startAt.isNotBlank() && today < startAt) return@mapNotNull null
+                if (endAt.isNotBlank() && today > endAt) return@mapNotNull null
+                val rawPlacement = d.getString("placement") ?: "home_top"
+                val rawType = d.getString("displayType")
+                    ?: if (rawPlacement == "popup_launch") "popup" else "banner"
+                RemoteBanner(
+                    id = d.id,
+                    title = d.getString("title") ?: "",
+                    body = d.getString("body") ?: "",
+                    displayType = rawType,
+                    placement = rawPlacement,
+                    popupFrequency = d.getString("popupFrequency") ?: "once_per_day",
+                    tone = d.getString("tone") ?: "lavender",
+                    badgeText = d.getString("badgeText") ?: "",
+                    imageUrl = d.getString("imageUrl") ?: "",
+                    ctaText = d.getString("ctaText") ?: "",
+                    secondaryCtaText = d.getString("secondaryCtaText") ?: "Close",
+                    ctaLink = d.getString("ctaLink") ?: "",
+                    targetVersion = d.getString("targetVersion") ?: "",
+                    dismissible = d.getBoolean("dismissible") ?: true,
+                    enabled = true,
+                    priority = (d.getLong("priority") ?: 0L).toInt(),
+                    startAt = startAt,
+                    endAt = endAt
+                )
+            }.sortedByDescending { it.priority }
+        }
+
+        fun applyAds(snap: com.google.firebase.firestore.QuerySnapshot) {
+            _ads.value = snap.documents.mapNotNull { d ->
+                if (d.getBoolean("enabled") != true) return@mapNotNull null
+                RemoteAdSlot(
+                    id = d.id,
+                    title = d.getString("title") ?: "",
+                    sponsor = d.getString("sponsor") ?: "",
+                    description = d.getString("description") ?: "",
+                    placement = d.getString("placement") ?: "watch_earn",
+                    ctaText = d.getString("ctaText") ?: "Watch & earn",
+                    targetUrl = d.getString("targetUrl") ?: "",
+                    mediaUrl = d.getString("mediaUrl") ?: "",
+                    rewardCoins = (d.getLong("rewardCoins") ?: 10L).toInt(),
+                    durationSec = (d.getLong("durationSec") ?: 15L).toInt(),
+                    dailyCapPerUser = (d.getLong("dailyCapPerUser") ?: 5L).toInt(),
+                    priority = (d.getLong("priority") ?: 0L).toInt(),
+                    enabled = true
+                )
+            }.sortedByDescending { it.priority }
+        }
+
+        fun applyLearn(snap: com.google.firebase.firestore.QuerySnapshot) {
+            _learnModules.value = snap.documents.mapNotNull { d ->
+                if (d.getBoolean("published") != true) return@mapNotNull null
+                val rawQs = d.get("questions") as? List<*> ?: emptyList<Any>()
+                val questions = rawQs.mapNotNull { qAny ->
+                    val qMap = qAny as? Map<*, *> ?: return@mapNotNull null
+                    val opts = (qMap["options"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
+                    if (opts.size < 2) return@mapNotNull null
+                    RemoteQuizQuestion(
+                        question = qMap["question"]?.toString() ?: "",
+                        options = opts,
+                        correctIndex = ((qMap["correctIndex"] as? Number)?.toInt() ?: 0).coerceIn(0, opts.lastIndex),
+                        explanation = qMap["explanation"]?.toString() ?: ""
+                    )
+                }
+                RemoteLearnModule(
+                    id = d.id,
+                    title = d.getString("title") ?: "",
+                    category = d.getString("category") ?: "Credit",
+                    summary = d.getString("summary") ?: "",
+                    bodyMarkdown = d.getString("bodyMarkdown") ?: "",
+                    durationMin = (d.getLong("durationMin") ?: 3L).toInt(),
+                    rewardCoins = (d.getLong("rewardCoins") ?: 25L).toInt(),
+                    difficulty = d.getString("difficulty") ?: "Beginner",
+                    coverUrl = d.getString("coverUrl") ?: "",
+                    order = (d.getLong("order") ?: 1L).toInt(),
+                    published = true,
+                    questions = questions
+                )
+            }.sortedBy { it.order }
+        }
+
+        fun applyEarn(snap: com.google.firebase.firestore.DocumentSnapshot) {
+            if (!snap.exists()) return
+            val rawSlices = snap.get("spinSlices") as? List<*> ?: emptyList<Any>()
+            val slices = rawSlices.mapNotNull { sAny ->
+                val m = sAny as? Map<*, *> ?: return@mapNotNull null
+                RemoteWheelSlice(
+                    label = m["label"]?.toString() ?: "",
+                    coins = (m["coins"] as? Number)?.toInt() ?: 0,
+                    weight = (m["weight"] as? Number)?.toInt() ?: 10,
+                    colorHex = m["colorHex"]?.toString() ?: "#D8FF54"
+                )
+            }
+            val rawTiers = snap.get("referralTiers") as? List<*> ?: emptyList<Any>()
+            val tiers = rawTiers.mapNotNull { tAny ->
+                val m = tAny as? Map<*, *> ?: return@mapNotNull null
+                RemoteReferralTier(
+                    label = m["label"]?.toString() ?: "",
+                    minReferrals = (m["minReferrals"] as? Number)?.toInt() ?: 1,
+                    bonusCoins = (m["bonusCoins"] as? Number)?.toInt() ?: 0,
+                    perk = m["perk"]?.toString() ?: ""
+                )
+            }
+            _earnConfig.value = RemoteEarnConfig(
+                coinFlipEnabled = snap.getBoolean("coinFlipEnabled") ?: true,
+                coinFlipRewardWin = (snap.getLong("coinFlipRewardWin") ?: 20L).toInt(),
+                coinFlipRewardLose = (snap.getLong("coinFlipRewardLose") ?: 5L).toInt(),
+                coinFlipDailyCap = (snap.getLong("coinFlipDailyCap") ?: 3L).toInt(),
+                spinWheelEnabled = snap.getBoolean("spinWheelEnabled") ?: true,
+                spinWheelDailyCap = (snap.getLong("spinWheelDailyCap") ?: 1L).toInt(),
+                spinSlices = slices,
+                watchAdsEnabled = snap.getBoolean("watchAdsEnabled") ?: true,
+                watchAdsDailyCap = (snap.getLong("watchAdsDailyCap") ?: 5L).toInt(),
+                watchAdsDefaultCoins = (snap.getLong("watchAdsDefaultCoins") ?: 10L).toInt(),
+                campusAmbassadorEnabled = snap.getBoolean("campusAmbassadorEnabled") ?: true,
+                campusAmbassadorTitle = snap.getString("campusAmbassadorTitle") ?: "Campus Ambassador",
+                campusAmbassadorPrompt = snap.getString("campusAmbassadorPrompt") ?: "Share Creditbuddy with classmates to earn bonus coins.",
+                campusAmbassadorRewardCoins = (snap.getLong("campusAmbassadorRewardCoins") ?: 50L).toInt(),
+                referralCodePrefix = snap.getString("referralCodePrefix") ?: "CB",
+                referralRewardInviter = (snap.getLong("referralRewardInviter") ?: 100L).toInt(),
+                referralRewardInvitee = (snap.getLong("referralRewardInvitee") ?: 50L).toInt(),
+                referralTiers = tiers,
+                dailyStreakBonusCoins = (snap.getLong("dailyStreakBonusCoins") ?: 15L).toInt()
+            )
+        }
+
+        fun applyBorrow(snap: com.google.firebase.firestore.DocumentSnapshot) {
+            if (!snap.exists()) return
+            val products = snap.get("products") as? Map<*, *>
+            fun parseProduct(key: String, defaultName: String): RemoteLoanProduct {
+                val m = products?.get(key) as? Map<*, *> ?: return RemoteLoanProduct(displayName = defaultName)
+                val tenures = (m["tenuresDays"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: listOf(30)
+                return RemoteLoanProduct(
+                    enabled = m["enabled"] as? Boolean ?: true,
+                    comingSoon = m["comingSoon"] as? Boolean ?: true,
+                    comingSoonTitle = m["comingSoonTitle"]?.toString() ?: "",
+                    comingSoonNote = m["comingSoonNote"]?.toString() ?: "",
+                    displayName = m["displayName"]?.toString()?.ifBlank { defaultName } ?: defaultName,
+                    tagline = m["tagline"]?.toString() ?: "",
+                    minAmount = (m["minAmount"] as? Number)?.toInt() ?: 500,
+                    maxAmount = (m["maxAmount"] as? Number)?.toInt() ?: 5000,
+                    aprPercent = (m["aprPercent"] as? Number)?.toDouble() ?: 24.0,
+                    processingFeePercent = (m["processingFeePercent"] as? Number)?.toDouble() ?: 2.0,
+                    tenuresDays = if (tenures.isNotEmpty()) tenures else listOf(30),
+                    nbfcPartner = m["nbfcPartner"]?.toString() ?: "Partner NBFC",
+                    coolingOffDays = (m["coolingOffDays"] as? Number)?.toInt() ?: 3,
+                    kfsTerms = m["kfsTerms"]?.toString() ?: ""
+                )
+            }
+            _borrowConfig.value = RemoteBorrowConfig(
+                globalWaitlistEnabled = snap.getBoolean("globalWaitlistEnabled") ?: true,
+                disbursalNotice = snap.getString("disbursalNotice") ?: _borrowConfig.value.disbursalNotice,
+                oneDay = parseProduct("one_day", "One Day Cash"),
+                personal = parseProduct("personal", "Personal Cash Loan"),
+                emergency = parseProduct("emergency", "Emergency Line")
+            )
+        }
+
+        fun applyFlags(snap: com.google.firebase.firestore.QuerySnapshot) {
+            val map = mutableMapOf<String, Any?>()
+            for (d in snap.documents) {
+                map[d.id] = d.get("value")
+            }
+            _featureFlags.value = map
+        }
+
+        fun getColWithFallback(path: String, onSuccess: (com.google.firebase.firestore.QuerySnapshot) -> Unit) {
+            firestore.collection(path).get(preferredSource)
+                .addOnSuccessListener { snap ->
+                    onSuccess(snap)
+                    if (shouldStampServer) markCacheFresh()
+                }
+                .addOnFailureListener {
+                    if (preferredSource == com.google.firebase.firestore.Source.CACHE) {
+                        firestore.collection(path).get(com.google.firebase.firestore.Source.SERVER)
+                            .addOnSuccessListener { srv ->
+                                onSuccess(srv)
+                                markCacheFresh()
+                            }
+                    }
+                }
+        }
+
+        fun getDocWithFallback(col: String, doc: String, onSuccess: (com.google.firebase.firestore.DocumentSnapshot) -> Unit) {
+            firestore.collection(col).document(doc).get(preferredSource)
+                .addOnSuccessListener { snap ->
+                    onSuccess(snap)
+                    if (shouldStampServer) markCacheFresh()
+                }
+                .addOnFailureListener {
+                    if (preferredSource == com.google.firebase.firestore.Source.CACHE) {
+                        firestore.collection(col).document(doc).get(com.google.firebase.firestore.Source.SERVER)
+                            .addOnSuccessListener { srv ->
+                                onSuccess(srv)
+                                markCacheFresh()
+                            }
+                    }
+                }
+        }
+
+        getColWithFallback("festivals", ::applyFestivals)
+        getColWithFallback("banners", ::applyBanners)
+        getColWithFallback("ads", ::applyAds)
+        getColWithFallback("learn_modules", ::applyLearn)
+        getDocWithFallback("earn_config", "global", ::applyEarn)
+        getDocWithFallback("borrow_config", "global", ::applyBorrow)
+        getColWithFallback("feature_flags", ::applyFlags)
+    }
+
     fun startListening() {
         val firestore = db ?: return
         if (started) return
         started = true
 
+        // Keep ONLY the single app_config/global doc live so maintenance/force-update triggers instantly
         registrations += firestore.collection("app_config").document("global")
             .addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
@@ -298,220 +559,18 @@ class RemoteConfigManager {
                 }
             }
 
-        registrations += firestore.collection("festivals")
-            .addSnapshotListener { snap, _ ->
-                if (snap == null) return@addSnapshotListener
-                cachedFestivals = snap.documents.map { d ->
-                    RemoteFestival(
-                        id = d.id,
-                        name = d.getString("name") ?: "",
-                        enabled = d.getBoolean("enabled") ?: false,
-                        priority = (d.getLong("priority") ?: 0L).toInt(),
-                        startAt = (d.getString("startAt") ?: "").take(10),
-                        endAt = (d.getString("endAt") ?: "").take(10),
-                        accentHex = d.getString("accentHex") ?: "#D8FF54",
-                        secondaryHex = d.getString("secondaryHex") ?: "#C575F8",
-                        bannerBgHex = d.getString("bannerBgHex") ?: "#181818",
-                        bannerTextHex = d.getString("bannerTextHex") ?: "#FFFFFF",
-                        greetingTitle = d.getString("greetingTitle") ?: "",
-                        greetingSubtitle = d.getString("greetingSubtitle") ?: "",
-                        badgeLabel = d.getString("badgeLabel") ?: "EVENT",
-                        ctaText = d.getString("ctaText") ?: "",
-                        ctaRoute = d.getString("ctaRoute") ?: "",
-                        walletTag = d.getString("walletTag") ?: "",
-                        heroImageUrl = d.getString("heroImageUrl") ?: "",
-                        walletArtUrl = d.getString("walletArtUrl") ?: ""
-                    )
-                }
-                resolveActiveFestival(cachedFestivals, _appConfig.value.activeFestivalId)
-            }
+        // Load catalog collections from 15-min local disk cache (0 server reads when fresh)
+        fetchCatalogCollections(firestore, forceServer = false)
+    }
 
-        registrations += firestore.collection("banners")
-            .addSnapshotListener { snap, _ ->
-                if (snap == null) return@addSnapshotListener
-                val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-                val list = snap.documents.mapNotNull { d ->
-                    if (d.getBoolean("enabled") != true) return@mapNotNull null
-                    val startAt = (d.getString("startAt") ?: "").take(10)
-                    val endAt = (d.getString("endAt") ?: "").take(10)
-                    if (startAt.isNotBlank() && today < startAt) return@mapNotNull null
-                    if (endAt.isNotBlank() && today > endAt) return@mapNotNull null
-                    val rawPlacement = d.getString("placement") ?: "home_top"
-                    val rawType = d.getString("displayType")
-                        ?: if (rawPlacement == "popup_launch") "popup" else "banner"
-                    RemoteBanner(
-                        id = d.id,
-                        title = d.getString("title") ?: "",
-                        body = d.getString("body") ?: "",
-                        displayType = rawType,
-                        placement = rawPlacement,
-                        popupFrequency = d.getString("popupFrequency") ?: "once_per_day",
-                        tone = d.getString("tone") ?: "lavender",
-                        badgeText = d.getString("badgeText") ?: "",
-                        imageUrl = d.getString("imageUrl") ?: "",
-                        ctaText = d.getString("ctaText") ?: "",
-                        secondaryCtaText = d.getString("secondaryCtaText") ?: "Close",
-                        ctaLink = d.getString("ctaLink") ?: "",
-                        targetVersion = d.getString("targetVersion") ?: "",
-                        dismissible = d.getBoolean("dismissible") ?: true,
-                        enabled = true,
-                        priority = (d.getLong("priority") ?: 0L).toInt(),
-                        startAt = startAt,
-                        endAt = endAt
-                    )
-                }.sortedByDescending { it.priority }
-                _banners.value = list
-            }
+    fun updateUserAdminState(state: RemoteUserAdminState) {
+        _userAdminState.value = state
+    }
 
-        registrations += firestore.collection("ads")
-            .addSnapshotListener { snap, _ ->
-                if (snap == null) return@addSnapshotListener
-                val list = snap.documents.mapNotNull { d ->
-                    if (d.getBoolean("enabled") != true) return@mapNotNull null
-                    RemoteAdSlot(
-                        id = d.id,
-                        title = d.getString("title") ?: "",
-                        sponsor = d.getString("sponsor") ?: "",
-                        description = d.getString("description") ?: "",
-                        placement = d.getString("placement") ?: "watch_earn",
-                        ctaText = d.getString("ctaText") ?: "Watch & earn",
-                        targetUrl = d.getString("targetUrl") ?: "",
-                        mediaUrl = d.getString("mediaUrl") ?: "",
-                        rewardCoins = (d.getLong("rewardCoins") ?: 10L).toInt(),
-                        durationSec = (d.getLong("durationSec") ?: 15L).toInt(),
-                        dailyCapPerUser = (d.getLong("dailyCapPerUser") ?: 5L).toInt(),
-                        priority = (d.getLong("priority") ?: 0L).toInt(),
-                        enabled = true
-                    )
-                }.sortedByDescending { it.priority }
-                _ads.value = list
-            }
-
-        registrations += firestore.collection("learn_modules")
-            .addSnapshotListener { snap, _ ->
-                if (snap == null) return@addSnapshotListener
-                val list = snap.documents.mapNotNull { d ->
-                    if (d.getBoolean("published") != true) return@mapNotNull null
-                    val rawQs = d.get("questions") as? List<*> ?: emptyList<Any>()
-                    val questions = rawQs.mapNotNull { qAny ->
-                        val qMap = qAny as? Map<*, *> ?: return@mapNotNull null
-                        val opts = (qMap["options"] as? List<*>)?.mapNotNull { it?.toString() } ?: emptyList()
-                        if (opts.size < 2) return@mapNotNull null
-                        RemoteQuizQuestion(
-                            question = qMap["question"]?.toString() ?: "",
-                            options = opts,
-                            correctIndex = ((qMap["correctIndex"] as? Number)?.toInt() ?: 0).coerceIn(0, opts.lastIndex),
-                            explanation = qMap["explanation"]?.toString() ?: ""
-                        )
-                    }
-                    RemoteLearnModule(
-                        id = d.id,
-                        title = d.getString("title") ?: "",
-                        category = d.getString("category") ?: "Credit",
-                        summary = d.getString("summary") ?: "",
-                        bodyMarkdown = d.getString("bodyMarkdown") ?: "",
-                        durationMin = (d.getLong("durationMin") ?: 3L).toInt(),
-                        rewardCoins = (d.getLong("rewardCoins") ?: 25L).toInt(),
-                        difficulty = d.getString("difficulty") ?: "Beginner",
-                        coverUrl = d.getString("coverUrl") ?: "",
-                        order = (d.getLong("order") ?: 1L).toInt(),
-                        published = true,
-                        questions = questions
-                    )
-                }.sortedBy { it.order }
-                _learnModules.value = list
-            }
-
-        registrations += firestore.collection("earn_config").document("global")
-            .addSnapshotListener { snap, _ ->
-                if (snap != null && snap.exists()) {
-                    val rawSlices = snap.get("spinSlices") as? List<*> ?: emptyList<Any>()
-                    val slices = rawSlices.mapNotNull { sAny ->
-                        val m = sAny as? Map<*, *> ?: return@mapNotNull null
-                        RemoteWheelSlice(
-                            label = m["label"]?.toString() ?: "",
-                            coins = (m["coins"] as? Number)?.toInt() ?: 0,
-                            weight = (m["weight"] as? Number)?.toInt() ?: 10,
-                            colorHex = m["colorHex"]?.toString() ?: "#D8FF54"
-                        )
-                    }
-                    val rawTiers = snap.get("referralTiers") as? List<*> ?: emptyList<Any>()
-                    val tiers = rawTiers.mapNotNull { tAny ->
-                        val m = tAny as? Map<*, *> ?: return@mapNotNull null
-                        RemoteReferralTier(
-                            label = m["label"]?.toString() ?: "",
-                            minReferrals = (m["minReferrals"] as? Number)?.toInt() ?: 1,
-                            bonusCoins = (m["bonusCoins"] as? Number)?.toInt() ?: 0,
-                            perk = m["perk"]?.toString() ?: ""
-                        )
-                    }
-                    _earnConfig.value = RemoteEarnConfig(
-                        coinFlipEnabled = snap.getBoolean("coinFlipEnabled") ?: true,
-                        coinFlipRewardWin = (snap.getLong("coinFlipRewardWin") ?: 20L).toInt(),
-                        coinFlipRewardLose = (snap.getLong("coinFlipRewardLose") ?: 5L).toInt(),
-                        coinFlipDailyCap = (snap.getLong("coinFlipDailyCap") ?: 3L).toInt(),
-                        spinWheelEnabled = snap.getBoolean("spinWheelEnabled") ?: true,
-                        spinWheelDailyCap = (snap.getLong("spinWheelDailyCap") ?: 1L).toInt(),
-                        spinSlices = slices,
-                        watchAdsEnabled = snap.getBoolean("watchAdsEnabled") ?: true,
-                        watchAdsDailyCap = (snap.getLong("watchAdsDailyCap") ?: 5L).toInt(),
-                        watchAdsDefaultCoins = (snap.getLong("watchAdsDefaultCoins") ?: 10L).toInt(),
-                        campusAmbassadorEnabled = snap.getBoolean("campusAmbassadorEnabled") ?: true,
-                        campusAmbassadorTitle = snap.getString("campusAmbassadorTitle") ?: "Campus Ambassador",
-                        campusAmbassadorPrompt = snap.getString("campusAmbassadorPrompt") ?: "Share Creditbuddy with classmates to earn bonus coins.",
-                        campusAmbassadorRewardCoins = (snap.getLong("campusAmbassadorRewardCoins") ?: 50L).toInt(),
-                        referralCodePrefix = snap.getString("referralCodePrefix") ?: "CB",
-                        referralRewardInviter = (snap.getLong("referralRewardInviter") ?: 100L).toInt(),
-                        referralRewardInvitee = (snap.getLong("referralRewardInvitee") ?: 50L).toInt(),
-                        referralTiers = tiers,
-                        dailyStreakBonusCoins = (snap.getLong("dailyStreakBonusCoins") ?: 15L).toInt()
-                    )
-                }
-            }
-
-        registrations += firestore.collection("borrow_config").document("global")
-            .addSnapshotListener { snap, _ ->
-                if (snap != null && snap.exists()) {
-                    val products = snap.get("products") as? Map<*, *>
-                    fun parseProduct(key: String, defaultName: String): RemoteLoanProduct {
-                        val m = products?.get(key) as? Map<*, *> ?: return RemoteLoanProduct(displayName = defaultName)
-                        val tenures = (m["tenuresDays"] as? List<*>)?.mapNotNull { (it as? Number)?.toInt() } ?: listOf(30)
-                        return RemoteLoanProduct(
-                            enabled = m["enabled"] as? Boolean ?: true,
-                            comingSoon = m["comingSoon"] as? Boolean ?: true,
-                            comingSoonTitle = m["comingSoonTitle"]?.toString() ?: "",
-                            comingSoonNote = m["comingSoonNote"]?.toString() ?: "",
-                            displayName = m["displayName"]?.toString()?.ifBlank { defaultName } ?: defaultName,
-                            tagline = m["tagline"]?.toString() ?: "",
-                            minAmount = (m["minAmount"] as? Number)?.toInt() ?: 500,
-                            maxAmount = (m["maxAmount"] as? Number)?.toInt() ?: 5000,
-                            aprPercent = (m["aprPercent"] as? Number)?.toDouble() ?: 24.0,
-                            processingFeePercent = (m["processingFeePercent"] as? Number)?.toDouble() ?: 2.0,
-                            tenuresDays = if (tenures.isNotEmpty()) tenures else listOf(30),
-                            nbfcPartner = m["nbfcPartner"]?.toString() ?: "Partner NBFC",
-                            coolingOffDays = (m["coolingOffDays"] as? Number)?.toInt() ?: 3,
-                            kfsTerms = m["kfsTerms"]?.toString() ?: ""
-                        )
-                    }
-                    _borrowConfig.value = RemoteBorrowConfig(
-                        globalWaitlistEnabled = snap.getBoolean("globalWaitlistEnabled") ?: true,
-                        disbursalNotice = snap.getString("disbursalNotice") ?: _borrowConfig.value.disbursalNotice,
-                        oneDay = parseProduct("one_day", "One Day Cash"),
-                        personal = parseProduct("personal", "Personal Cash Loan"),
-                        emergency = parseProduct("emergency", "Emergency Line")
-                    )
-                }
-            }
-
-        registrations += firestore.collection("feature_flags")
-            .addSnapshotListener { snap, _ ->
-                if (snap == null) return@addSnapshotListener
-                val map = mutableMapOf<String, Any?>()
-                for (d in snap.documents) {
-                    map[d.id] = d.get("value")
-                }
-                _featureFlags.value = map
-            }
+    fun clearUserAdminState() {
+        userAdminReg?.remove()
+        userAdminReg = null
+        _userAdminState.value = RemoteUserAdminState()
     }
 
     fun listenToUserAdminState(userId: String) {
