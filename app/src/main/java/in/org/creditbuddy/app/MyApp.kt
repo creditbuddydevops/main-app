@@ -13,6 +13,7 @@ import okhttp3.OkHttpClient
 class MyApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        `in`.org.creditbuddy.app.utils.RateLimiter.init(this)
         Telemetry.init(this)
     }
 }

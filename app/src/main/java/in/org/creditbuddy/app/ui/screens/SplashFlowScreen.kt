@@ -177,7 +177,7 @@ fun SplashFlowScreen(
                                 res.onSuccess {
                                     otpSent = true
                                     otpInput = ""
-                                    resendCountdown = 30
+                                    resendCountdown = `in`.org.creditbuddy.app.utils.RateLimiter.getCooldownSeconds(phoneInput).coerceAtLeast(60)
                                 }.onFailure { err ->
                                     otpErrorMessage = err.localizedMessage ?: "Failed to send OTP."
                                 }
@@ -923,8 +923,15 @@ private fun AuthConsentStage(
                                 unfocusedTextColor = BrandWhite
                             )
                         )
+                        val remainingOtps = remember(phoneInput, otpSent) {
+                            if (phoneInput.length == 10) `in`.org.creditbuddy.app.utils.RateLimiter.getRemainingOtpRequests(phoneInput) else 3
+                        }
                         Text(
-                            text = "You will be asked to bind your email / Google account inside the app.",
+                            text = if (phoneInput.length == 10) {
+                                "Max 3 OTPs/day ($remainingOtps left). You can bind email inside the app."
+                            } else {
+                                "You will be asked to bind your email / Google account inside the app."
+                            },
                             color = TextMutedDark,
                             fontFamily = BodyFontFamily,
                             fontSize = 11.sp

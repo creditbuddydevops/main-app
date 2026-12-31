@@ -101,6 +101,7 @@ fun MainNavigation(
     var activeRepayIsExtend by remember { mutableStateOf(false) }
 
     val user by viewModel.userState.collectAsState()
+    val hasLoadedCloudProfile by viewModel.hasLoadedCloudProfile.collectAsState()
     val loans by viewModel.loansState.collectAsState()
     val transactions by viewModel.transactionsState.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
@@ -501,24 +502,22 @@ fun MainNavigation(
                         .statusBarsPadding()
                 )
 
-                // 5. Bidirectional Account Binding Sheet (skipped for read-only Play Console Reviewer!)
+                // 5. One-time Bidirectional Account Binding Sheet (waits for cloud profile load so it never pops up unnecessarily!)
                 val isReviewer = `in`.org.creditbuddy.app.data.PlayReviewAccount.isReviewerUid(user.id)
-                val needsBinding = !isReviewer && user.id.isNotBlank() && (user.phone.isBlank() || user.email.isBlank() || showDetailsFormSheet)
+                val boundLocally = viewModel.isProfileBoundLocally(user.id)
+                val hasValidPhone = user.phone.filter { it.isDigit() }.length >= 10
+                val hasValidEmail = user.email.contains("@")
+                val needsBinding = !isReviewer && user.id.isNotBlank() && (
+                    showDetailsFormSheet || (hasLoadedCloudProfile && !boundLocally && (!hasValidPhone || !hasValidEmail))
+                    )
                 if (needsBinding) {
                     UserDetailsFormSheet(
                         initialUser = user,
                         onLinkGoogleAccount = { idToken, cb ->
                             viewModel.bindGoogleEmailToCurrentAccount(idToken, cb)
                         },
-                        onSaveProfile = { name, phone, email, dob ->
-                            val kyc = org.json.JSONObject()
-                                .put("nameAsPerPan", name)
-                                .put("dob", dob)
-                                .put("isPhoneVerified", true)
-                                .put("isEmailBound", true)
-                                .put("authProvider", "google+phone")
-                                .toString()
-                            viewModel.updateUserProfile(name, email, phone, kyc)
+                        onSaveProfile = { name, phone, email, _ ->
+                            viewModel.updateUserProfile(name, email, phone, "")
                             showDetailsFormSheet = false
                         },
                         onDismiss = {

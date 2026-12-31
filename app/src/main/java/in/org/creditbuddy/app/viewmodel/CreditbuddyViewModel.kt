@@ -37,6 +37,31 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
     val userComplaints: StateFlow<List<UserComplaint>> = remoteConfig.complaints
 
     val currentUserId = MutableStateFlow<String>(AuthManager.getCurrentUser()?.uid ?: "")
+    val hasLoadedCloudProfile = MutableStateFlow<Boolean>(false)
+
+    fun isProfileBoundLocally(uid: String): Boolean {
+        if (uid.isBlank()) return false
+        return themePrefs.getBoolean("profile_bound_$uid", false)
+    }
+
+    private fun markProfileBound(uid: String, user: UserEntity) {
+        if (uid.isBlank()) return
+        val hasPhone = user.phone.filter { it.isDigit() }.length >= 10
+        val hasEmail = user.email.contains("@")
+        if (hasPhone && hasEmail) {
+            themePrefs.edit().putBoolean("profile_bound_$uid", true).apply()
+        }
+    }
+
+    private fun startCloudSync(uid: String) {
+        hasLoadedCloudProfile.value = false
+        firestoreRepo.listenToCloudSync(viewModelScope) { loadedUser ->
+            if (loadedUser != null) {
+                markProfileBound(uid, loadedUser)
+            }
+            hasLoadedCloudProfile.value = true
+        }
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val userState: StateFlow<UserEntity> = currentUserId
@@ -93,12 +118,15 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             viewModelScope.launch {
                 userDao.insertOrUpdateUser(PlayReviewAccount.buildPreviewUser())
                 currentUserId.value = PlayReviewAccount.REVIEWER_UID
+                hasLoadedCloudProfile.value = true
             }
         } else if (!initialUid.isNullOrBlank()) {
             currentUserId.value = initialUid
-            firestoreRepo.listenToCloudSync(viewModelScope)
+            startCloudSync(initialUid)
             remoteConfig.listenToUserComplaints(initialUid)
             remoteConfig.listenToUserAdminState(initialUid)
+        } else {
+            hasLoadedCloudProfile.value = true
         }
 
         // Attach FirebaseAuth state listener for automatic reactive login handling
@@ -106,7 +134,7 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
             val u = firebaseAuth.currentUser
             if (u != null && currentUserId.value != u.uid) {
                 currentUserId.value = u.uid
-                firestoreRepo.listenToCloudSync(viewModelScope)
+                startCloudSync(u.uid)
                 remoteConfig.listenToUserComplaints(u.uid)
                 remoteConfig.listenToUserAdminState(u.uid)
             }
@@ -177,7 +205,8 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                         .put("authProvider", if (firebaseUser.phoneNumber.isNullOrBlank()) "google" else "google+phone")
                         .toString()
                     val updatedUser = existingUser?.copy(
-                        name = firebaseUser.displayName?.ifBlank { existingUser.name } ?: existingUser.name,
+                        name = existingUser.name.takeIf { it.isNotBlank() && it != "Member" }
+                            ?: firebaseUser.displayName?.takeIf { it.isNotBlank() }.orEmpty(),
                         email = firebaseUser.email?.ifBlank { existingUser.email } ?: existingUser.email,
                         phone = firebaseUser.phoneNumber?.ifBlank { existingUser.phone } ?: existingUser.phone,
                         deviceId = deviceId,
@@ -185,29 +214,23 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                         lastLoginTimestamp = System.currentTimeMillis()
                     ) ?: UserEntity(
                         id = uid,
-                        name = firebaseUser.displayName ?: "User",
+                        name = firebaseUser.displayName?.ifBlank { "" } ?: "",
                         email = firebaseUser.email ?: "",
                         phone = firebaseUser.phoneNumber ?: "",
-                        creditLimit = 1000.0,
-                        activeBalance = 0.0,
-                        coins = 600.0,
-                        oneDayLimit = 500.0,
-                        emergencyLimit = 3000.0,
-                        kycJson = kycPayload,
-                        cibilScore = 765,
-                        streakDays = 1,
                         deviceId = deviceId,
                         deviceModel = deviceModel,
                         lastLoginTimestamp = System.currentTimeMillis()
                     )
                     themePrefs.edit().putBoolean("is_reviewer_session", false).apply()
                     userDao.insertOrUpdateUser(updatedUser)
+                    markProfileBound(uid, updatedUser)
                     currentUserId.value = uid
                     firestoreRepo.syncUserToCloud(updatedUser)
-                    firestoreRepo.listenToCloudSync(viewModelScope)
+                    startCloudSync(uid)
                     remoteConfig.listenToUserComplaints(uid)
                     remoteConfig.listenToUserAdminState(uid)
-                    _uiEvent.emit(UiEvent.ShowToast("Welcome ${updatedUser.name}!"))
+                    val greeting = updatedUser.name.ifBlank { "to Creditbuddy" }
+                    _uiEvent.emit(UiEvent.ShowToast("Welcome $greeting!"))
                     onComplete(true)
                 } else {
                     onComplete(false)
@@ -345,30 +368,19 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
                 lastLoginTimestamp = System.currentTimeMillis()
             ) ?: UserEntity(
                 id = uid,
-                name = "Member",
+                name = AuthManager.getCurrentUser()?.displayName?.takeIf { it.isNotBlank() && it != "Member" } ?: "",
                 phone = cleanPhone,
-                email = "",
-                creditLimit = 1000.0,
-                activeBalance = 0.0,
-                coins = 600.0,
-                oneDayLimit = 500.0,
-                emergencyLimit = 3000.0,
-                kycJson = org.json.JSONObject()
-                    .put("isPhoneVerified", true)
-                    .put("isEmailBound", false)
-                    .put("authProvider", "phone")
-                    .toString(),
-                cibilScore = 765,
-                streakDays = 1,
+                email = AuthManager.getCurrentUser()?.email ?: "",
                 deviceId = deviceId,
                 deviceModel = deviceModel,
                 lastLoginTimestamp = System.currentTimeMillis()
             )
             themePrefs.edit().putBoolean("is_reviewer_session", false).apply()
             userDao.insertOrUpdateUser(updatedUser)
+            markProfileBound(uid, updatedUser)
             currentUserId.value = uid
             firestoreRepo.syncUserToCloud(updatedUser)
-            firestoreRepo.listenToCloudSync(viewModelScope)
+            startCloudSync(uid)
             remoteConfig.listenToUserComplaints(uid)
             remoteConfig.listenToUserAdminState(uid)
             _uiEvent.emit(UiEvent.ShowToast("Phone verified & bound to $deviceModel"))
@@ -376,36 +388,39 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun bindGoogleEmailToCurrentAccount(idToken: String, onResult: (String?) -> Unit) {
+    fun bindGoogleEmailToCurrentAccount(idToken: String, onResult: (String?, String?) -> Unit) {
         viewModelScope.launch {
             if (isReadOnlyReviewer()) {
-                onResult(null)
+                onResult(null, PlayReviewAccount.READ_ONLY_MESSAGE)
                 return@launch
             }
-            val result = AuthManager.firebaseAuthWithGoogle(idToken)
+            // Link credential onto the CURRENT Firebase UID (never switch UIDs!)
+            val result = AuthManager.linkGoogleToCurrentUser(idToken)
             val fbUser = result.getOrNull()
-            val linkedEmail = fbUser?.email?.trim().orEmpty()
+            val linkedEmail = fbUser?.providerData
+                ?.firstOrNull { it.providerId == "google.com" }
+                ?.email
+                ?.trim()
+                ?.ifBlank { fbUser.email?.trim() }
+                .orEmpty()
             if (result.isSuccess && linkedEmail.isNotBlank()) {
                 val current = userState.value
                 val nextName = current.name.takeIf { it.isNotBlank() && it != "Member" }
-                    ?: fbUser?.displayName.orEmpty().ifBlank { "Member" }
+                    ?: fbUser?.displayName?.takeIf { it.isNotBlank() && it != "Member" }.orEmpty()
                 val updated = current.copy(
                     name = nextName,
-                    email = linkedEmail,
-                    kycJson = org.json.JSONObject()
-                        .put("nameAsPerPan", nextName)
-                        .put("isPhoneVerified", current.phone.isNotBlank())
-                        .put("isEmailBound", true)
-                        .put("authProvider", "phone+google")
-                        .toString()
+                    email = linkedEmail
                 )
                 userDao.insertOrUpdateUser(updated)
+                markProfileBound(updated.id, updated)
+                if (nextName.isNotBlank()) AuthManager.updateDisplayName(nextName)
                 firestoreRepo.syncUserToCloud(updated)
                 _uiEvent.emit(UiEvent.ShowToast("Google account ($linkedEmail) bound!"))
-                onResult(linkedEmail)
+                onResult(linkedEmail, null)
             } else {
-                _uiEvent.emit(UiEvent.ShowToast("Could not link Google account", false))
-                onResult(null)
+                val errMsg = result.exceptionOrNull()?.message ?: "Could not link Google account"
+                _uiEvent.emit(UiEvent.ShowToast(errMsg, false))
+                onResult(null, errMsg)
             }
         }
     }
@@ -774,10 +789,22 @@ class CreditbuddyViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             if (isReadOnlyReviewer()) return@launch
             val current = userState.value
-            val updatedUser = current.copy(name = name, email = email, phone = phone, kycJson = kycJson)
+            val cleanName = name.trim()
+            val cleanEmail = email.trim()
+            val cleanPhone = phone.filter { it.isDigit() }.takeLast(10).ifBlank { phone.trim() }
+            val updatedUser = current.copy(
+                name = cleanName,
+                email = cleanEmail,
+                phone = cleanPhone,
+                kycJson = kycJson
+            )
             userDao.insertOrUpdateUser(updatedUser)
+            markProfileBound(updatedUser.id, updatedUser)
+            if (cleanName.isNotBlank() && cleanName != "Member") {
+                AuthManager.updateDisplayName(cleanName)
+            }
             firestoreRepo.syncUserToCloud(updatedUser)
-            _uiEvent.emit(UiEvent.ShowToast("Profile details updated successfully"))
+            _uiEvent.emit(UiEvent.ShowToast("Profile saved"))
         }
     }
 

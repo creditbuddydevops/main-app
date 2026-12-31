@@ -101,29 +101,50 @@ class FirestoreRepository(private val db: AppDatabase) {
     }
 
     // Attach Real-Time Snapshot Listeners from Cloud Firestore to local Room DB
-    fun listenToCloudSync(scope: CoroutineScope) {
-        val uid = getUserId() ?: return
-        if (PlayReviewAccount.isReviewerUid(uid)) return
+    fun listenToCloudSync(scope: CoroutineScope, onProfileLoaded: (UserEntity?) -> Unit = {}) {
+        val uid = getUserId() ?: run {
+            onProfileLoaded(null)
+            return
+        }
+        if (PlayReviewAccount.isReviewerUid(uid)) {
+            onProfileLoaded(null)
+            return
+        }
+
+        var firstEmit = true
 
         // 1. User document listener
         firestore.collection("users").document(uid)
             .addSnapshotListener { snapshot, error ->
-                if (error != null || snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                if (error != null || snapshot == null) {
+                    if (firstEmit) {
+                        firstEmit = false
+                        onProfileLoaded(null)
+                    }
+                    return@addSnapshotListener
+                }
+                if (!snapshot.exists()) {
+                    if (firstEmit) {
+                        firstEmit = false
+                        onProfileLoaded(null)
+                    }
+                    return@addSnapshotListener
+                }
                 val data = snapshot.data ?: return@addSnapshotListener
 
                 val remoteUser = UserEntity(
                     id = data["id"] as? String ?: uid,
-                    name = data["name"] as? String ?: "",
-                    phone = data["phone"] as? String ?: "",
-                    email = data["email"] as? String ?: "",
-                    creditLimit = (data["creditLimit"] as? Number)?.toDouble() ?: 1000.0,
+                    name = (data["name"] as? String ?: "").trim(),
+                    phone = (data["phone"] as? String ?: "").trim(),
+                    email = (data["email"] as? String ?: "").trim(),
+                    creditLimit = (data["creditLimit"] as? Number)?.toDouble() ?: 0.0,
                     activeBalance = (data["activeBalance"] as? Number)?.toDouble() ?: 0.0,
-                    coins = (data["coins"] as? Number)?.toDouble() ?: 600.0,
-                    oneDayLimit = (data["oneDayLimit"] as? Number)?.toDouble() ?: 500.0,
-                    emergencyLimit = (data["emergencyLimit"] as? Number)?.toDouble() ?: 3000.0,
+                    coins = (data["coins"] as? Number)?.toDouble() ?: 0.0,
+                    oneDayLimit = (data["oneDayLimit"] as? Number)?.toDouble() ?: 0.0,
+                    emergencyLimit = (data["emergencyLimit"] as? Number)?.toDouble() ?: 0.0,
                     kycJson = data["kycJson"] as? String ?: "",
-                    cibilScore = (data["cibilScore"] as? Number)?.toInt() ?: 765,
-                    streakDays = (data["streakDays"] as? Number)?.toInt() ?: 1,
+                    cibilScore = (data["cibilScore"] as? Number)?.toInt() ?: 0,
+                    streakDays = (data["streakDays"] as? Number)?.toInt() ?: 0,
                     deviceId = data["deviceId"] as? String ?: "",
                     deviceModel = data["deviceModel"] as? String ?: "",
                     isDarkTheme = data["isDarkTheme"] as? Boolean ?: true,
@@ -132,6 +153,10 @@ class FirestoreRepository(private val db: AppDatabase) {
 
                 scope.launch(Dispatchers.IO) {
                     db.userDao().insertOrUpdateUser(remoteUser)
+                    if (firstEmit) {
+                        firstEmit = false
+                        onProfileLoaded(remoteUser)
+                    }
                 }
             }
 

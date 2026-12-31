@@ -643,8 +643,13 @@ fun HeroCreditCard(
                     Spacer(modifier = Modifier.width(14.dp))
 
                     Column(horizontalAlignment = Alignment.End) {
+                        val hasRealCibil = cibilScore in 300..900
                         Text(
-                            text = if (utilizationPct > 0) "$utilizationPct% USED" else "CIBIL",
+                            text = when {
+                                utilizationPct > 0 -> "$utilizationPct% USED"
+                                hasRealCibil -> "CIBIL"
+                                else -> "STATUS"
+                            },
                             color = BrandCarbon.copy(alpha = 0.82f),
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -659,11 +664,11 @@ fun HeroCreditCard(
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "$cibilScore",
+                                text = if (hasRealCibil) "$cibilScore" else "EARLY ACCESS",
                                 color = BrandLime,
                                 fontFamily = DisplayFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
+                                fontSize = if (hasRealCibil) 12.sp else 9.sp
                             )
                         }
                     }

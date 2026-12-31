@@ -193,26 +193,29 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val hasRealCibil = anyCreditLive && user.cibilScore in 300..900
                         Text(
-                            text = if (anyCreditLive) "CIBIL ${user.cibilScore}" else "Early access",
+                            text = if (hasRealCibil) "CIBIL ${user.cibilScore}" else "Early access",
                             color = palette.limeTextOnSurface,
                             fontFamily = BodyFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(3.dp)
-                                .clip(CircleShape)
-                                .background(palette.textSecondary)
-                        )
-                        Text(
-                            text = "${user.streakDays}d streak",
-                            color = palette.textSecondary,
-                            fontFamily = BodyFontFamily,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 11.sp
-                        )
+                        if (user.streakDays > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .size(3.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.textSecondary)
+                            )
+                            Text(
+                                text = "${user.streakDays}d streak",
+                                color = palette.textSecondary,
+                                fontFamily = BodyFontFamily,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 11.sp
+                            )
+                        }
                     }
                 }
             }
@@ -522,15 +525,6 @@ fun HomeScreen(
                         }
                     }
                 )
-            } else {
-                Spacer(modifier = Modifier.height(16.dp))
-                NativeAdCard(
-                    sponsorLabel = "SPONSORED",
-                    title = "Featured partner offers",
-                    subtitle = "Verified student deals & partner spotlights appear here",
-                    ctaLabel = "Learn",
-                    onAdClick = onNavigateToLearn
-                )
             }
         }
 
@@ -589,140 +583,143 @@ fun HomeScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        // 6. Your Credit Lines (shown automatically when any credit line goes live or user has active/review loans)
+        if (anyCreditLive || reviewLoans.isNotEmpty() || activeLoans.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(24.dp))
 
-        // 6. Your Credit Lines (compact staggered 2-column grid)
-        Text(
-            text = "Your credit lines",
-            color = palette.textPrimary,
-            fontFamily = DisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            letterSpacing = (-0.4).sp
-        )
+            Text(
+                text = "Your credit lines",
+                color = palette.textPrimary,
+                fontFamily = DisplayFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                letterSpacing = (-0.4).sp
+            )
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Show any active or under-review loans prominently above the staggered grid
-            if (reviewLoans.isNotEmpty() || activeLoans.isNotEmpty()) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    contentPadding = PaddingValues(end = 4.dp)
-                ) {
-                    items(reviewLoans) { loan ->
-                        CreditLineCard(
-                            title = loan.title,
-                            amount = loan.remainingAmount,
-                            subtitle = "Under verification",
-                            badge = "In review",
-                            cardColor = cardBg,
-                            borderColor = palette.border,
-                            badgeBg = ChartOrange,
-                            badgeText = BrandCarbon,
-                            contentColor = palette.textPrimary,
-                            subColor = palette.textSecondary,
-                            ctaBg = palette.textPrimary,
-                            ctaText = palette.background,
-                            buttonText = "View status",
-                            onButtonClick = onNavigateToActivity
-                        )
-                    }
-
-                    items(activeLoans) { loan ->
-                        CreditLineCard(
-                            title = loan.title,
-                            amount = loan.remainingAmount,
-                            subtitle = "Disbursed ${loan.disbursedDate}",
-                            badge = "Active",
-                            cardColor = BrandCarbon,
-                            borderColor = if (palette.isDark) BorderDark else BrandCarbon,
-                            badgeBg = SemanticDangerSoft,
-                            badgeText = BrandCarbon,
-                            contentColor = BrandWhite,
-                            subColor = TextMutedDark,
-                            ctaBg = BrandLime,
-                            ctaText = BrandCarbon,
-                            buttonText = "Repay now",
-                            secondaryButtonText = if (loan.extendCount < 2) "Extend 10d" else null,
-                            onButtonClick = { onOpenRepaymentModal(loan.id, false) },
-                            onSecondaryButtonClick = { onOpenRepaymentModal(loan.id, true) }
-                        )
-                    }
-                }
-            }
-
-            // Staggered 2-column grid: 2 stacked tiles left | slightly taller Medical + rectangular CIBIL right
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    CompactCreditTile(
-                        title = "One Day Cash",
-                        amount = if (oneDaySoon) "Soon" else "₹${user.oneDayLimit.toInt()}",
-                        subtitle = if (oneDaySoon) "24h cash bridge preview" else if (isOneDayUnlocked) "0% APR • midnight" else "Need $coinsNeeded coins",
-                        badge = if (oneDaySoon) "Preview" else if (isOneDayUnlocked) "0% APR" else "Locked",
-                        icon = Icons.Rounded.Bolt,
-                        cardColor = BrandLime,
-                        contentColor = BrandCarbon,
-                        subColor = BrandCarbon.copy(alpha = 0.72f),
-                        badgeBg = BrandCarbon,
-                        badgeText = BrandLime,
-                        ctaBg = BrandCarbon,
-                        ctaText = BrandWhite,
-                        buttonText = if (oneDaySoon) "Preview" else if (isOneDayUnlocked) "Get cash" else "Earn coins",
-                        onClick = {
-                            if (oneDaySoon || isOneDayUnlocked) onNavigateToBorrow("one-day") else onNavigateToEarn()
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Show any active or under-review loans prominently above the staggered grid
+                if (reviewLoans.isNotEmpty() || activeLoans.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(end = 4.dp)
+                    ) {
+                        items(reviewLoans) { loan ->
+                            CreditLineCard(
+                                title = loan.title,
+                                amount = loan.remainingAmount,
+                                subtitle = "Under verification",
+                                badge = "In review",
+                                cardColor = cardBg,
+                                borderColor = palette.border,
+                                badgeBg = ChartOrange,
+                                badgeText = BrandCarbon,
+                                contentColor = palette.textPrimary,
+                                subColor = palette.textSecondary,
+                                ctaBg = palette.textPrimary,
+                                ctaText = palette.background,
+                                buttonText = "View status",
+                                onButtonClick = onNavigateToActivity
+                            )
                         }
-                    )
 
-                    CompactCreditTile(
-                        title = "Personal Cash",
-                        amount = if (personalSoon) "Soon" else "₹${personalAvailable.toInt()}",
-                        subtitle = if (personalSoon) "Monthly line preview" else "20 or 30 days tenure",
-                        badge = if (personalSoon) "Preview" else "Popular",
-                        icon = Icons.Rounded.AccountBalanceWallet,
-                        cardColor = BrandPurple,
-                        contentColor = BrandCarbon,
-                        subColor = BrandCarbon.copy(alpha = 0.76f),
-                        badgeBg = BrandCarbon,
-                        badgeText = BrandWhite,
-                        ctaBg = BrandCarbon,
-                        ctaText = BrandWhite,
-                        buttonText = if (personalSoon) "Preview" else "Apply now",
-                        onClick = { onNavigateToBorrow("personal") }
-                    )
+                        items(activeLoans) { loan ->
+                            CreditLineCard(
+                                title = loan.title,
+                                amount = loan.remainingAmount,
+                                subtitle = "Disbursed ${loan.disbursedDate}",
+                                badge = "Active",
+                                cardColor = BrandCarbon,
+                                borderColor = if (palette.isDark) BorderDark else BrandCarbon,
+                                badgeBg = SemanticDangerSoft,
+                                badgeText = BrandCarbon,
+                                contentColor = BrandWhite,
+                                subColor = TextMutedDark,
+                                ctaBg = BrandLime,
+                                ctaText = BrandCarbon,
+                                buttonText = "Repay now",
+                                secondaryButtonText = if (loan.extendCount < 2) "Extend 10d" else null,
+                                onButtonClick = { onOpenRepaymentModal(loan.id, false) },
+                                onSecondaryButtonClick = { onOpenRepaymentModal(loan.id, true) }
+                            )
+                        }
+                    }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TallMedicalLineCard(
-                        amount = if (emergencySoon) "Soon" else "₹${user.emergencyLimit.toInt()}",
-                        subtitle = if (emergencySoon) "Priority care preview" else "Hospital & college bills",
-                        onClick = { onNavigateToBorrow("emergency") },
+                if (anyCreditLive) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1.75f)
-                    )
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CompactCreditTile(
+                                title = "One Day Cash",
+                                amount = if (oneDaySoon) "Soon" else "₹${user.oneDayLimit.toInt()}",
+                                subtitle = if (oneDaySoon) "24h cash bridge preview" else if (isOneDayUnlocked) "0% APR • midnight" else "Need $coinsNeeded coins",
+                                badge = if (oneDaySoon) "Preview" else if (isOneDayUnlocked) "0% APR" else "Locked",
+                                icon = Icons.Rounded.Bolt,
+                                cardColor = BrandLime,
+                                contentColor = BrandCarbon,
+                                subColor = BrandCarbon.copy(alpha = 0.72f),
+                                badgeBg = BrandCarbon,
+                                badgeText = BrandLime,
+                                ctaBg = BrandCarbon,
+                                ctaText = BrandWhite,
+                                buttonText = if (oneDaySoon) "Preview" else if (isOneDayUnlocked) "Get cash" else "Earn coins",
+                                onClick = {
+                                    if (oneDaySoon || isOneDayUnlocked) onNavigateToBorrow("one-day") else onNavigateToEarn()
+                                }
+                            )
 
-                    LearnLiveMiniCard(
-                        isDark = palette.isDark,
-                        streakDays = user.streakDays,
-                        onClick = onNavigateToLearn,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
+                            CompactCreditTile(
+                                title = "Personal Cash",
+                                amount = if (personalSoon) "Soon" else "₹${personalAvailable.toInt()}",
+                                subtitle = if (personalSoon) "Monthly line preview" else "20 or 30 days tenure",
+                                badge = if (personalSoon) "Preview" else "Popular",
+                                icon = Icons.Rounded.AccountBalanceWallet,
+                                cardColor = BrandPurple,
+                                contentColor = BrandCarbon,
+                                subColor = BrandCarbon.copy(alpha = 0.76f),
+                                badgeBg = BrandCarbon,
+                                badgeText = BrandWhite,
+                                ctaBg = BrandCarbon,
+                                ctaText = BrandWhite,
+                                buttonText = if (personalSoon) "Preview" else "Apply now",
+                                onClick = { onNavigateToBorrow("personal") }
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TallMedicalLineCard(
+                                amount = if (emergencySoon) "Soon" else "₹${user.emergencyLimit.toInt()}",
+                                subtitle = if (emergencySoon) "Priority care preview" else "Hospital & college bills",
+                                onClick = { onNavigateToBorrow("emergency") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1.75f)
+                            )
+
+                            LearnLiveMiniCard(
+                                isDark = palette.isDark,
+                                streakDays = user.streakDays,
+                                onClick = onNavigateToLearn,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -751,11 +748,13 @@ fun HomeScreen(
                             backgroundColor = BrandCarbon,
                             textColor = BrandLime
                         )
-                        StatusPill(
-                            text = "${user.streakDays}d streak",
-                            backgroundColor = BrandWhite,
-                            textColor = BrandCarbon
-                        )
+                        if (user.streakDays > 0) {
+                            StatusPill(
+                                text = "${user.streakDays}d streak",
+                                backgroundColor = BrandWhite,
+                                textColor = BrandCarbon
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
@@ -1002,7 +1001,7 @@ private fun FlippableHeroCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 SnapshotMetric("Pass", "Early", BrandLime)
-                                SnapshotMetric("Streak", "${user.streakDays}d", BrandPurple)
+                                SnapshotMetric("Status", "Member", BrandPurple)
                                 SnapshotMetric("Learn", "Live", BrandWhite)
                             }
 

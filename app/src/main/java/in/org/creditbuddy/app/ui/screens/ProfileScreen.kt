@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -170,19 +171,24 @@ fun ProfileScreen(
                         fontSize = 13.sp
                     )
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        StatusPill(
-                            text = "CIBIL ${user.cibilScore}",
-                            backgroundColor = BrandCarbon,
-                            textColor = BrandLime
-                        )
-                        StatusPill(
-                            text = "${user.coins.toInt()} Coins",
-                            backgroundColor = BrandWhite,
-                            textColor = BrandCarbon
-                        )
+                    if (user.cibilScore in 300..900 || user.coins > 0) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (user.cibilScore in 300..900) {
+                                StatusPill(
+                                    text = "CIBIL ${user.cibilScore}",
+                                    backgroundColor = BrandCarbon,
+                                    textColor = BrandLime
+                                )
+                            }
+                            if (user.coins > 0) {
+                                StatusPill(
+                                    text = "${user.coins.toInt()} Coins",
+                                    backgroundColor = BrandWhite,
+                                    textColor = BrandCarbon
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -394,68 +400,10 @@ fun ProfileScreen(
                         )
                     }
                 } else {
-                    ProfileFieldRow("Legal name", user.name.ifBlank { "—" }, palette)
-                    ProfileFieldRow("Mobile number", user.phone.ifBlank { "—" }, palette)
-                    ProfileFieldRow("Email address", user.email.ifBlank { "—" }, palette)
-                    ProfileFieldRow("Aadhaar number", "XXXX-XXXX-1234", palette)
-                    ProfileFieldRow("Occupation", "Salaried Professional", palette)
-                    ProfileFieldRow("Monthly income", "₹50,000 – ₹75,000", palette)
+                    ProfileFieldRow("Full name", user.name.takeIf { it.isNotBlank() && it != "Member" } ?: "Not set", palette)
+                    ProfileFieldRow("Mobile number", if (user.phone.isNotBlank()) "+91 ${user.phone.filter { it.isDigit() }.takeLast(10)}" else "Not bound", palette)
+                    ProfileFieldRow("Email address", user.email.ifBlank { "Not bound" }, palette)
                 }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Linked Bank Account styled as mini dark card
-        Text(
-            text = "Linked bank account",
-            color = palette.textPrimary,
-            fontFamily = DisplayFontFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-
-        StaggeredEntrance(index = 2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(BrandCarbon)
-                    .border(
-                        width = if (palette.isDark) 1.dp else 0.dp,
-                        color = if (palette.isDark) BorderDark else Color.Transparent,
-                        shape = RoundedCornerShape(24.dp)
-                    )
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CardChipGraphic(
-                    color = BrandLime,
-                    modifier = Modifier.size(width = 40.dp, height = 28.dp)
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "HDFC Bank Ltd",
-                        color = BrandWhite,
-                        fontFamily = DisplayFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "A/C •••• •••• 8892",
-                        color = TextMutedDark,
-                        fontFamily = BodyFontFamily,
-                        fontSize = 12.sp
-                    )
-                }
-                StatusPill(
-                    text = "Primary",
-                    backgroundColor = BrandLime,
-                    textColor = BrandCarbon
-                )
             }
         }
 
@@ -743,7 +691,7 @@ fun ProfileScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Logout,
+                    imageVector = Icons.AutoMirrored.Rounded.Logout,
                     contentDescription = null,
                     tint = SemanticDangerSoft,
                     modifier = Modifier.size(18.dp)
