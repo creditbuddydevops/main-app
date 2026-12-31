@@ -51,6 +51,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "749085018510-c261dcg49sdamll7ics5umtqvpl9ok3p.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.org.creditbuddy.app",
+            "certificate_hash": "7c5e4bcb2a5dd3c18c4335d63960b9fd2fe6703e"
+          }
+        },
+        {
+          "client_id": "749085018510-q2nkgoi0fd17k6j9sar3kci88i21kgag.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.org.creditbuddy.app",
+            "certificate_hash": "bd89c90f0b652ec7f1bef153a80faa35501e5530"
+          }
+        },
+        {
           "client_id": "749085018510-tnbv665r26kf9cffsrcct6bomqitb29o.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
